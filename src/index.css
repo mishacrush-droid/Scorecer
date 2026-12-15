@@ -70,3 +70,229 @@
 .animate-pulse-glow {
   animation: pulse-glow 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
+
+/* =========================================================================
+   Scorecer Dark Stadium Leaflet / OpenStreetMap Styles (Zero external PNGs)
+   ========================================================================= */
+.leaflet-pane,
+.leaflet-tile,
+.leaflet-marker-icon,
+.leaflet-marker-shadow,
+.leaflet-tile-container,
+.leaflet-pane > svg,
+.leaflet-pane > canvas,
+.leaflet-zoom-box,
+.leaflet-image-layer,
+.leaflet-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.leaflet-container {
+  overflow: hidden;
+  background: #050D08;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.45;
+  -webkit-tap-highlight-color: transparent;
+}
+.leaflet-tile,
+.leaflet-marker-icon,
+.leaflet-marker-shadow {
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.leaflet-marker-icon,
+.leaflet-marker-shadow {
+  display: block;
+}
+.leaflet-container .leaflet-overlay-pane svg {
+  max-width: none !important;
+  max-height: none !important;
+}
+.leaflet-container .leaflet-marker-pane img,
+.leaflet-container .leaflet-shadow-pane img,
+.leaflet-container .leaflet-tile-pane img,
+.leaflet-container img.leaflet-image-layer,
+.leaflet-container .leaflet-tile {
+  max-width: none !important;
+  max-height: none !important;
+  width: auto;
+  padding: 0;
+}
+.leaflet-container img.leaflet-tile {
+  mix-blend-mode: plus-lighter;
+}
+.leaflet-container.leaflet-touch-zoom {
+  touch-action: pan-x pan-y;
+}
+.leaflet-container.leaflet-touch-drag {
+  touch-action: pinch-zoom;
+}
+.leaflet-container.leaflet-touch-drag.leaflet-touch-zoom {
+  touch-action: none;
+}
+.leaflet-tile {
+  filter: inherit;
+  visibility: hidden;
+}
+.leaflet-tile-loaded {
+  visibility: inherit;
+}
+.leaflet-pane { z-index: 400; }
+.leaflet-tile-pane { z-index: 200; }
+.leaflet-overlay-pane { z-index: 400; }
+.leaflet-shadow-pane { z-index: 500; }
+.leaflet-marker-pane { z-index: 600; }
+.leaflet-tooltip-pane { z-index: 650; }
+.leaflet-popup-pane { z-index: 700; }
+.leaflet-control {
+  position: relative;
+  z-index: 800;
+  pointer-events: auto;
+  float: left;
+  clear: both;
+}
+.leaflet-top,
+.leaflet-bottom {
+  position: absolute;
+  z-index: 900;
+  pointer-events: none;
+}
+.leaflet-top { top: 0; }
+.leaflet-right { right: 0; }
+.leaflet-bottom { bottom: 0; }
+.leaflet-left { left: 0; }
+.leaflet-right .leaflet-control { float: right; }
+.leaflet-top .leaflet-control { margin-top: 12px; }
+.leaflet-bottom .leaflet-control { margin-bottom: 10px; }
+.leaflet-left .leaflet-control { margin-left: 12px; }
+.leaflet-right .leaflet-control { margin-right: 12px; }
+.leaflet-fade-anim .leaflet-popup {
+  opacity: 0;
+  transition: opacity 0.18s linear;
+}
+.leaflet-fade-anim .leaflet-map-pane .leaflet-popup {
+  opacity: 1;
+}
+.leaflet-zoom-animated {
+  transform-origin: 0 0;
+}
+.leaflet-zoom-anim .leaflet-zoom-animated {
+  transition: transform 0.25s cubic-bezier(0, 0, 0.25, 1);
+}
+.leaflet-zoom-anim .leaflet-zoom-hide {
+  visibility: hidden;
+}
+.leaflet-interactive { cursor: pointer; }
+.leaflet-grab { cursor: grab; }
+.leaflet-dragging .leaflet-grab { cursor: grabbing; }
+.leaflet-marker-icon,
+.leaflet-marker-shadow,
+.leaflet-image-layer,
+.leaflet-pane > svg path,
+.leaflet-tile-container {
+  pointer-events: none;
+}
+.leaflet-marker-icon.leaflet-interactive,
+.leaflet-image-layer.leaflet-interactive,
+.leaflet-pane > svg path.leaflet-interactive {
+  pointer-events: auto;
+}
+.leaflet-bar {
+  border: 1px solid #1F3B2A;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.leaflet-bar a {
+  background-color: #08140C;
+  border-bottom: 1px solid #162B1E;
+  width: 32px;
+  height: 32px;
+  line-height: 30px;
+  display: block;
+  text-align: center;
+  text-decoration: none;
+  color: #F1F5F9;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 16px;
+}
+.leaflet-bar a:last-child {
+  border-bottom: none;
+}
+.leaflet-bar a:hover {
+  background-color: #B8FF01;
+  color: #050D08;
+}
+.leaflet-container .leaflet-control-attribution {
+  background: rgba(5, 13, 8, 0.85);
+  border-top: 1px solid #162B1E;
+  border-left: 1px solid #162B1E;
+  border-top-left-radius: 6px;
+  padding: 2px 8px;
+  color: #94A3B8;
+  font-size: 10px;
+  margin: 0;
+}
+.leaflet-control-attribution a {
+  color: #B8FF01;
+  text-decoration: none;
+}
+.leaflet-popup {
+  position: absolute;
+  text-align: center;
+  margin-bottom: 18px;
+}
+.leaflet-popup-content-wrapper {
+  background: #08140C;
+  color: #F1F5F9;
+  border: 1px solid #1F3B2A;
+  border-radius: 12px;
+  padding: 2px;
+  text-align: left;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.7);
+}
+.leaflet-popup-content {
+  margin: 12px 16px;
+  line-height: 1.4;
+  min-width: 190px;
+}
+.leaflet-popup-tip-container {
+  width: 32px;
+  height: 16px;
+  position: absolute;
+  left: 50%;
+  margin-top: -1px;
+  margin-left: -16px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.leaflet-popup-tip {
+  width: 14px;
+  height: 14px;
+  background: #08140C;
+  border-right: 1px solid #1F3B2A;
+  border-bottom: 1px solid #1F3B2A;
+  margin: -8px auto 0;
+  transform: rotate(45deg);
+}
+.leaflet-container a.leaflet-popup-close-button {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  font: 16px/22px var(--font-mono);
+  color: #94A3B8;
+  text-align: center;
+  text-decoration: none;
+}
+.leaflet-container a.leaflet-popup-close-button:hover {
+  color: #B8FF01;
+}
+.scorecer-map-pin {
+  background: transparent;
+  border: none;
+}

@@ -260,6 +260,24 @@ export interface LiveMatch {
   ppvPrice: string;
   ppvPointsCost: number;
   isFeatured?: boolean;
+  espnEventId?: string;
+  leagueSlug?: string;
+  homeLogo?: string;
+  awayLogo?: string;
+  kickoffLabel?: string;
+}
+
+export interface LeagueStandingRow {
+  rank: number;
+  teamName: string;
+  teamShort: string;
+  teamLogo?: string;
+  played: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  goalDiff: number;
+  points: number;
 }
 
 export interface AIHighlightClip {
@@ -332,6 +350,8 @@ export interface SquadMessage {
   text: string;
   isPro?: boolean;
   isAiCoHost?: boolean;
+  voiceNoteUrl?: string;
+  voiceDurationSec?: number;
   widget?: SharedLiveWidget;
   reactions: { emoji: string; count: number }[];
 }
@@ -340,6 +360,9 @@ export interface SquadGroup {
   id: string;
   name: string;
   clubTag: string;
+  inviteCode?: string;
+  isPublic?: boolean;
+  isSupabaseBacked?: boolean;
   memberCount: number;
   onlineCount: number;
   unreadCount: number;
@@ -426,6 +449,8 @@ export interface DeduplicatedStoryCluster {
   verifiedAtTimestamp?: string;
   updatedAgo: string;
   clubsInvolved: string[];
+  imageUrl?: string;
+  externalUrl?: string;
   sources: {
     publisher: string;
     tier:

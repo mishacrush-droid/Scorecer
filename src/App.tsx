@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import { ScorecerProvider, useScorecer } from './context/ScorecerContext';
 import { TopNavbar } from './components/layout/TopNavbar';
+import { MobileBottomNav } from './components/layout/MobileBottomNav';
 import { LandingVisionView } from './components/promo/LandingVisionView';
 import { RegistrationModal } from './components/auth/RegistrationModal';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
@@ -53,18 +54,20 @@ const ScorecerMainShell: React.FC = () => {
     uiLanguage,
     toastMessage,
     openAuthModal,
-    user,
-    setIsStoreReadinessOpen,
+    isAuthenticated,
+    setIsPaywallOpen,
+    investorDemoMode,
+    toggleInvestorDemoMode,
   } = useScorecer();
   const isFr = uiLanguage === 'fr';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#050D08] text-slate-100">
+    <div className="min-h-screen flex flex-col bg-[#050D08] text-slate-100 pb-16 md:pb-0">
       <TopNavbar />
 
       {/* Live Toast Notification Banner */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 max-w-md bg-[#09150E]/95 backdrop-blur-xl border border-[#B8FF01]/60 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3">
+        <div className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-50 max-w-md bg-[#09150E]/95 backdrop-blur-xl border border-[#B8FF01]/60 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3">
           <CheckCircle2 className="w-5 h-5 text-[#B8FF01] shrink-0" />
           <span className="text-xs font-medium leading-relaxed">{toastMessage}</span>
         </div>
@@ -172,10 +175,10 @@ const ScorecerMainShell: React.FC = () => {
               {isFr ? 'Soirées Match' : 'Watch Parties'}
             </button>
             <button
-              onClick={() => setIsStoreReadinessOpen(true)}
-              className="px-3.5 py-2 rounded-lg bg-[#0B1A11] hover:bg-[#132A1C] text-xs text-[#00D4FF] border border-[#00D4FF]/40 font-mono font-bold cursor-pointer"
+              onClick={() => setIsPaywallOpen(true)}
+              className="px-3.5 py-2 rounded-lg bg-[#0B1A11] hover:bg-[#132A1C] text-xs text-[#B8FF01] border border-[#B8FF01]/40 font-semibold cursor-pointer"
             >
-              Store Launch Readiness & Paywall
+              {isFr ? 'Liste d’attente Pro (Bêta Gratuite)' : 'Pro Waitlist (Free Beta)'}
             </button>
             <button
               onClick={() => {
@@ -217,10 +220,10 @@ const ScorecerMainShell: React.FC = () => {
               FAQ
             </button>
             <button
-              onClick={() => openAuthModal(user.isRegistered ? 'profile' : 'signup')}
+              onClick={() => openAuthModal(isAuthenticated ? 'profile' : 'signup')}
               className="px-4 py-2 rounded-lg bg-[#B8FF01] hover:bg-[#c8ff38] text-xs text-[#050D08] font-semibold cursor-pointer"
             >
-              {user.isRegistered
+              {isAuthenticated
                 ? isFr
                   ? 'Mon Profil'
                   : 'My Profile'
@@ -228,9 +231,25 @@ const ScorecerMainShell: React.FC = () => {
                 ? 'Commencer'
                 : 'Get started'}
             </button>
+            <button
+              onClick={toggleInvestorDemoMode}
+              className={`px-3 py-2 rounded-lg text-[11px] font-mono border transition-colors cursor-pointer ${
+                investorDemoMode
+                  ? 'bg-[#00D4FF]/15 text-[#00D4FF] border-[#00D4FF]/50'
+                  : 'bg-[#050D08] text-slate-500 hover:text-slate-300 border-[#162B1E]'
+              }`}
+              title="Toggle technical architecture & investor demo HUDs"
+            >
+              {investorDemoMode
+                ? 'Investor / Architecture Demo: ON'
+                : 'Architecture / Investor Demo'}
+            </button>
           </div>
         </div>
       </footer>
+
+      {/* Native-Style Mobile Bottom Tab Bar */}
+      <MobileBottomNav />
     </div>
   );
 };

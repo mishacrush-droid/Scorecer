@@ -326,9 +326,12 @@ export const LandingVisionView: React.FC = () => {
     setActiveTab,
     uiLanguage,
     openAuthModal,
+    matches,
+    setSelectedMatchId,
     activeMatch,
     sendAIChatMessage,
     triggerToast,
+    investorDemoMode,
   } = useScorecer();
 
   const isFr = uiLanguage === 'fr';
@@ -556,30 +559,56 @@ export const LandingVisionView: React.FC = () => {
             </div>
           </div>
 
-          {/* Bottom-Right Minimal Live Match Glass Card */}
+          {/* Bottom-Right Minimal Live Match Glass Card (Auto-Bound to Real Match) */}
           <button
             onClick={() => setActiveTab('match-center')}
-            className="w-full sm:w-72 bg-[#07120B]/85 hover:bg-[#0B1B11]/95 backdrop-blur-md border border-[#1E3B28] hover:border-[#B8FF01]/50 rounded-lg p-4 text-left transition-all cursor-pointer group self-start lg:self-end"
+            className="w-full sm:w-76 bg-[#07120B]/85 hover:bg-[#0B1B11]/95 backdrop-blur-md border border-[#1E3B28] hover:border-[#B8FF01]/50 rounded-xl p-4 text-left transition-all cursor-pointer group self-start lg:self-end"
           >
             <div className="flex items-center justify-between text-xs font-mono mb-3">
               <span className="inline-flex items-center gap-1.5 text-slate-300 tracking-wider uppercase">
                 <span className="w-2 h-2 rounded-full bg-[#B8FF01] animate-pulse" />
-                {isFr ? 'EN DIRECT' : 'LIVE'}
+                {activeMatch.status === 'LIVE'
+                  ? isFr
+                    ? 'EN DIRECT'
+                    : 'LIVE'
+                  : activeMatch.status === 'UPCOMING'
+                  ? activeMatch.kickoffLabel || (isFr ? 'À VENIR' : 'TODAY')
+                  : activeMatch.status}
               </span>
               <span className="text-[#B8FF01] font-semibold">
-                {activeMatch.minute}&apos;
+                {activeMatch.status === 'UPCOMING'
+                  ? isFr
+                    ? 'Voir le match →'
+                    : 'Open match →'
+                  : `${activeMatch.minute}'`}
               </span>
             </div>
 
-            <div className="flex items-center justify-between text-white mb-3.5">
-              <span className="text-xs font-semibold tracking-wider text-slate-200">
-                {activeMatch.homeShort}
+            <div className="flex items-center justify-between text-white mb-3.5 gap-2">
+              <span className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-slate-200 truncate">
+                {activeMatch.homeLogo && (
+                  <img
+                    src={activeMatch.homeLogo}
+                    alt={activeMatch.homeTeam}
+                    className="w-5 h-5 object-contain shrink-0"
+                  />
+                )}
+                <span>{activeMatch.homeShort}</span>
               </span>
-              <span className="font-wide font-extrabold text-lg tracking-wider text-white">
-                {activeMatch.homeScore} — {activeMatch.awayScore}
+              <span className="font-wide font-extrabold text-lg tracking-wider text-white shrink-0">
+                {activeMatch.status === 'UPCOMING'
+                  ? 'VS'
+                  : `${activeMatch.homeScore} — ${activeMatch.awayScore}`}
               </span>
-              <span className="text-xs font-semibold tracking-wider text-slate-200">
-                MCI
+              <span className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-slate-200 truncate">
+                <span>{activeMatch.awayShort}</span>
+                {activeMatch.awayLogo && (
+                  <img
+                    src={activeMatch.awayLogo}
+                    alt={activeMatch.awayTeam}
+                    className="w-5 h-5 object-contain shrink-0"
+                  />
+                )}
               </span>
             </div>
 
@@ -590,6 +619,66 @@ export const LandingVisionView: React.FC = () => {
               />
             </div>
           </button>
+        </div>
+      </section>
+
+      {/* =====================================================================
+          1B. TODAY'S REAL MATCHES — AUTO-LOADED LIVE SCOREBOARD TICKER
+      ===================================================================== */}
+      <section className="border-b border-[#162B1E] bg-[#07120B] py-4 px-6">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="w-2 h-2 rounded-full bg-[#B8FF01] animate-pulse" />
+            <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#B8FF01]">
+              {isFr ? 'MATCHS RÉELS DU JOUR' : 'TODAY’S REAL MATCHES'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2.5 overflow-x-auto pb-1 sm:pb-0 flex-1">
+            {matches.slice(0, 8).map((m) => (
+              <button
+                key={m.id}
+                onClick={() => {
+                  setSelectedMatchId(m.id);
+                  setActiveTab('match-center');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="shrink-0 flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#050D08] hover:bg-[#0C1E13] border border-[#1A3324] hover:border-[#B8FF01]/50 text-xs transition-all cursor-pointer"
+              >
+                <div className="flex items-center gap-1.5 font-semibold text-white">
+                  {m.homeLogo && (
+                    <img
+                      src={m.homeLogo}
+                      alt={m.homeTeam}
+                      className="w-4 h-4 object-contain"
+                    />
+                  )}
+                  <span>{m.homeShort}</span>
+                </div>
+
+                <span className="px-2 py-0.5 rounded bg-[#0B1B11] font-mono text-[11px] font-bold text-[#B8FF01] tabular-nums">
+                  {m.status === 'UPCOMING'
+                    ? m.kickoffLabel || 'VS'
+                    : `${m.homeScore}–${m.awayScore}`}
+                </span>
+
+                <div className="flex items-center gap-1.5 font-semibold text-white">
+                  <span>{m.awayShort}</span>
+                  {m.awayLogo && (
+                    <img
+                      src={m.awayLogo}
+                      alt={m.awayTeam}
+                      className="w-4 h-4 object-contain"
+                    />
+                  )}
+                </div>
+
+                <span className="text-[10px] font-mono text-slate-400">
+                  {m.status === 'LIVE' ? `${m.minute}'` : m.status}
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -1412,8 +1501,9 @@ export const LandingVisionView: React.FC = () => {
       </section>
 
       {/* =====================================================================
-          8B. MODULE A: UPGRADED 2026 COMPETITOR BENCHMARK LAB (Step 2)
+          8B. MODULE A: UPGRADED 2026 COMPETITOR BENCHMARK LAB (Investor Mode Only)
       ===================================================================== */}
+      {investorDemoMode && (
       <section className="border-b border-[#162B1E] py-16 lg:py-24 px-6 bg-[#06100A]">
         <div className="max-w-7xl mx-auto space-y-8">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -1524,6 +1614,7 @@ export const LandingVisionView: React.FC = () => {
           </div>
         </div>
       </section>
+      )}
 
       {/* =====================================================================
           9. REAL-TIME ESPN API & HISTORICAL MATCH ARCHIVE IMPORTER

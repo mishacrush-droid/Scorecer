@@ -5,6 +5,10 @@ import {
   UILanguage,
   XGDataPoint,
 } from '../types/scorecer';
+import {
+  SUPABASE_PROJECT_URL,
+  SUPABASE_PUBLISHABLE_KEY,
+} from '../lib/supabaseClient';
 
 export interface RagContextSnapshot {
   matchId: string;
@@ -312,6 +316,70 @@ export async function streamGroundedMatchAnswer(params: {
   const apiKey = getConfiguredGeminiApiKey();
 
   // If Gemini API key is configured, call Gemini 2.5 Flash grounded with ragSnapshot
+  // 1. Primary Production Path: Server-Proxied Supabase Edge Function (match-ai)
+  try {
+    const edgeRes = await fetch(
+      `${SUPABASE_PROJECT_URL}/functions/v1/match-ai`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+        },
+        body: JSON.stringify({
+          query,
+          language,
+          ragContext: ragSnapshot.serializedPromptContext,
+          matchSummary: {
+            homeTeam: match.homeTeam,
+            awayTeam: match.awayTeam,
+            homeScore: match.homeScore,
+            awayScore: match.awayScore,
+            minute: match.minute,
+            status: match.status,
+            competition: match.competition,
+            homeXG: match.homeXG,
+            awayXG: match.awayXG,
+            homePossession: match.homePossession,
+            awayPossession: match.awayPossession,
+            homeFormation: match.homeFormation,
+            awayFormation: match.awayFormation,
+            topPerformers: ragSnapshot.topPerformers,
+            recentEvents: ragSnapshot.recentEvents,
+          },
+        }),
+      }
+    );
+
+    if (edgeRes.ok) {
+      const edgeData = await edgeRes.json();
+      if (
+        edgeData?.ok &&
+        edgeData?.mode === 'gemini-2.5-flash-edge' &&
+        typeof edgeData.answer === 'string' &&
+        edgeData.answer.trim().length > 10
+      ) {
+        const cleanText = edgeData.answer.trim();
+        if (onTokenStream) {
+          const words = cleanText.split(' ');
+          for (let i = 0; i < words.length; i += 2) {
+            onTokenStream(words.slice(0, i + 2).join(' '));
+            await new Promise((r) => setTimeout(r, 18));
+          }
+        }
+        return {
+          finalText: cleanText,
+          citations: edgeData.citations || localSynthesis.citations,
+          linkedClipLabel: localSynthesis.linkedClipLabel,
+          ragSnapshot,
+          engineUsed: 'Gemini 2.5 Flash + Live RAG',
+        };
+      }
+    }
+  } catch {
+    // Fall through cleanly if offline
+  }
+
   if (apiKey) {
     try {
       const systemInstruction =

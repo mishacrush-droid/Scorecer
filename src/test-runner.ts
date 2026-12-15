@@ -43,6 +43,12 @@ import {
   mapSupabaseProfileToUser,
   buildSessionTokenFromSupabase,
 } from './services/authService';
+import {
+  HISTORICAL_MATCH_ARCHIVE,
+  convertHistoricalToLiveMatch,
+  fetchEspnMatchSummaryAndLineup,
+} from './services/footballDataService';
+import { isUuid } from './services/supabaseCollabService';
 
 console.log('--- STARTING ARCHITECTURAL UPGRADE VERIFICATION TEST SUITE ---');
 
@@ -302,4 +308,61 @@ const mappedToken = buildSessionTokenFromSupabase({
 assert.strictEqual(mappedToken.jwt, 'sb_jwt_access_token_sample_1234567890abcdef', 'Supabase JWT preserved');
 console.log('✓ Test 10 Passed: Supabase Auth mapping & Protected Routes guard rules verified.');
 
-console.log('--- ALL VERIFICATION TESTS PASSED SUCCESSFULLY! ---');
+// TEST 11: Match-Specific 22-Player Starting Lineups (Never Arsenal vs Real Madrid on other matches)
+async function runPhase2LiveProductTests() {
+  console.log('Testing Test 11: Match-Specific 22-Player Lineup Hydration (PSG vs Man City & El Clásico)...');
+  const psgRecord = HISTORICAL_MATCH_ARCHIVE.find(
+    (r) => r.homeTeam.includes('Paris') && r.awayTeam.includes('Manchester City')
+  );
+  assert.ok(psgRecord !== undefined, 'PSG vs Manchester City historical fixture must exist');
+  const psgMatch = convertHistoricalToLiveMatch(psgRecord!);
+  const psgLineup = await fetchEspnMatchSummaryAndLineup(psgMatch, psgRecord!.events);
+
+  assert.strictEqual(psgLineup.players.length, 22, 'Lineup must contain 22 starters (11 home + 11 away)');
+  assert.strictEqual(
+    psgLineup.players.filter((p) => p.team === 'home').length,
+    11,
+    'Home XI must have 11 players'
+  );
+  assert.strictEqual(
+    psgLineup.players.filter((p) => p.team === 'away').length,
+    11,
+    'Away XI must have 11 players'
+  );
+  assert.ok(
+    psgLineup.players.some((p) => p.name.includes('Dembélé') || p.name.includes('Donnarumma')),
+    'PSG XI must contain real PSG starters'
+  );
+  assert.ok(
+    psgLineup.players.some((p) => p.name.includes('Haaland') || p.name.includes('De Bruyne')),
+    'Man City XI must contain real Man City starters'
+  );
+  assert.ok(
+    !psgLineup.players.some((p) => p.name.includes('Saka') || p.name.includes('Ødegaard')),
+    'PSG vs Man City lineup must NOT contain hardcoded Arsenal players'
+  );
+  assert.ok(psgLineup.passLinks.length > 0, 'Pass network links must be generated for the 22 starters');
+  assert.ok(psgLineup.shotMap.length > 0, 'Shot map coordinates must be generated for the match');
+  console.log('✓ Test 11 Passed: Match-specific 22-player starting XIs verified.');
+
+  // TEST 12: Supabase Collab UUID Guard
+  console.log('Testing Test 12: Supabase UUID Guard & Multi-User Collab Safety...');
+  assert.strictEqual(
+    isUuid('550e8400-e29b-41d4-a716-446655440000'),
+    true,
+    'Valid v4 UUID recognized for Supabase Postgres FK writes'
+  );
+  assert.strictEqual(
+    isUuid('guest-local-user-1'),
+    false,
+    'Guest non-UUID safely blocked before hitting Postgres UUID columns'
+  );
+  console.log('✓ Test 12 Passed: Supabase UUID guard verified.');
+
+  console.log('--- ALL 12 VERIFICATION TESTS PASSED SUCCESSFULLY! ---');
+}
+
+runPhase2LiveProductTests().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

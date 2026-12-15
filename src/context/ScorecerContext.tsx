@@ -9,6 +9,7 @@ import {
   DataFeedTierPhase,
   DeduplicatedStoryCluster,
   FanRewardItem,
+  LeagueStandingRow,
   LiveMatch,
   MatchEvent,
   MatchTelemetryState,
@@ -63,10 +64,28 @@ import {
 import { supabase } from '../lib/supabaseClient';
 import {
   convertHistoricalToLiveMatch,
+  fetchEspnLeagueStandings,
+  fetchEspnMatchSummaryAndLineup,
+  fetchLiveFootballNews,
   fetchRealFootballMatches,
+  fetchTodaysLiveAndUpcomingMatches,
   HISTORICAL_MATCH_ARCHIVE,
   HistoricalMatchRecord,
 } from '../services/footballDataService';
+import {
+  createSupabaseSquad,
+  createSupabaseWatchParty,
+  fetchSupabaseSquadMessages,
+  fetchSupabaseSquads,
+  fetchSupabaseWatchParties,
+  isUuid,
+  joinScorecerProWaitlist,
+  joinSupabaseSquadByCode,
+  postSupabaseSquadMessage,
+  subscribeToSquadRealtime,
+  toggleSupabaseWatchPartyRsvp,
+  uploadSquadVoiceNote,
+} from '../services/supabaseCollabService';
 import {
   CloudSyncTelemetry,
   loadPersistedSquadMessages,
@@ -241,6 +260,33 @@ interface ScorecerContextType {
   setIsStoreReadinessOpen: (open: boolean) => void;
   isPaywallOpen: boolean;
   setIsPaywallOpen: (open: boolean) => void;
+  // v2.0 Fan-First UX & Live Product Features
+  investorDemoMode: boolean;
+  toggleInvestorDemoMode: () => void;
+  isLoadingLineup: boolean;
+  leagueStandings: LeagueStandingRow[];
+  standingsLeagueSlug: string;
+  setStandingsLeagueSlug: (slug: string) => void;
+  isLoadingStandings: boolean;
+  isLoadingNews: boolean;
+  refreshFootballNews: () => Promise<void>;
+  createNewSquad: (params: {
+    name: string;
+    clubTag: string;
+    isPublic: boolean;
+  }) => Promise<{ ok: boolean; inviteLink?: string; error?: string }>;
+  joinSquadWithCode: (
+    inviteCode: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  sendSquadVoiceNote: (params: {
+    blob: Blob;
+    mimeType: string;
+    durationSec: number;
+    channel?: SquadSubChannel;
+  }) => Promise<boolean>;
+  submitProWaitlist: (
+    email: string
+  ) => Promise<{ ok: boolean; message: string }>;
 }
 
 const ScorecerContext = createContext<ScorecerContextType | undefined>(undefined);
@@ -273,6 +319,21 @@ export const ScorecerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isStoreReadinessOpen, setIsStoreReadinessOpen] = useState<boolean>(false);
   const [isPaywallOpen, setIsPaywallOpen] = useState<boolean>(false);
+  const [investorDemoMode, setInvestorDemoMode] = useState<boolean>(false);
+  const [isLoadingLineup, setIsLoadingLineup] = useState<boolean>(false);
+  const [standingsLeagueSlug, setStandingsLeagueSlug] =
+    useState<string>('eng.1');
+  const [leagueStandings, setLeagueStandings] = useState<LeagueStandingRow[]>(
+    []
+  );
+  const [isLoadingStandings, setIsLoadingStandings] = useState<boolean>(false);
+  const [isLoadingNews, setIsLoadingNews] = useState<boolean>(false);
+  const [eventsCacheByMatchId, setEventsCacheByMatchId] = useState<
+    Record<string, MatchEvent[]>
+  >({});
+  const [pendingJoinSquadCode, setPendingJoinSquadCode] = useState<
+    string | null
+  >(initialDeepLink.joinSquad || null);
 
   // Dual-Lane Telemetry Ingestion Engine State
   const [dataFeedPhase, setDataFeedPhase] = useState<DataFeedTierPhase>('phase-3-enterprise');
@@ -322,7 +383,7 @@ export const ScorecerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     'Scorecer Edge Telemetry + UEFA Champions League'
   );
   const [players, setPlayers] = useState<PlayerTelemetry[]>(INITIAL_PLAYERS);
-  const [passLinks] = useState<PassLink[]>(INITIAL_PASS_LINKS);
+  const [passLinks, setPassLinks] = useState<PassLink[]>(INITIAL_PASS_LINKS);
   const [shotMap, setShotMap] = useState<ShotPoint[]>(INITIAL_SHOT_MAP);
   const [xgTimeline, setXgTimeline] = useState<XGDataPoint[]>(INITIAL_XG_TIMELINE);
   const [matchEvents, setMatchEvents] = useState<MatchEvent[]>(INITIAL_MATCH_EVENTS);
@@ -332,7 +393,7 @@ export const ScorecerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [aiChatMessages, setAiChatMessages] = useState<AIChatMessage[]>(INITIAL_AI_CHAT);
   const [isAiStreaming, setIsAiStreaming] = useState<boolean>(false);
 
-  const [squads] = useState<SquadGroup[]>(INITIAL_SQUADS);
+  const [squads, setSquads] = useState<SquadGroup[]>(INITIAL_SQUADS);
   const [activeSquadId, setActiveSquadId] = useState<string>(
     initialDeepLink.squad && INITIAL_SQUADS.some((s) => s.id === initialDeepLink.squad)
       ? initialDeepLink.squad
@@ -344,7 +405,7 @@ export const ScorecerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [megathreadPosts, setMegathreadPosts] = useState<MegathreadPost[]>(INITIAL_MEGATHREAD_POSTS);
   const [microPredictions, setMicroPredictions] = useState<MicroPrediction[]>(INITIAL_MICRO_PREDICTIONS);
   const [o2oEvents, setO2OEvents] = useState<O2OEvent[]>(INITIAL_O2O_EVENTS);
-  const [discoverClusters] = useState<DeduplicatedStoryCluster[]>(INITIAL_DISCOVER_CLUSTERS);
+  const [discoverClusters, setDiscoverClusters] = useState<DeduplicatedStoryCluster[]>(INITIAL_DISCOVER_CLUSTERS);
 
   // Cloud Sync & Realtime Telemetry State
   const [cloudTelemetry, setCloudTelemetry] = useState<CloudSyncTelemetry>({
@@ -382,6 +443,10 @@ export const ScorecerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           setSessionToken(token);
           setUser(profile);
           authStore.promoteGuestToAuthenticated(profile, token.jwt || token.signature);
+          // Automatically route returning authenticated fans straight to Live Matches unless a deep-link tab was specified
+          if (!initialDeepLink.tab && !initialDeepLink.joinSquad) {
+            setActiveTab('match-center');
+          }
         } else {
           setSessionToken(null);
           setUser({ ...DEFAULT_USER_PROFILE, isRegistered: false });
@@ -442,6 +507,203 @@ export const ScorecerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       subscription.unsubscribe();
     };
   }, []);
+
+  // Auto-boot & 30-second live scoreboard polling across top European leagues
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let mounted = true;
+
+    const loadLiveScoreboard = async (isInitial: boolean) => {
+      if (isInitial) setIsSyncingMatches(true);
+      try {
+        const res = await fetchTodaysLiveAndUpcomingMatches();
+        if (!mounted || res.matches.length === 0) return;
+
+        setEventsCacheByMatchId((prev) => ({
+          ...prev,
+          ...res.eventsByMatchId,
+        }));
+
+        setMatches((prev) => {
+          const merged = [...res.matches];
+          prev.forEach((m) => {
+            if (!merged.some((nm) => nm.id === m.id) && merged.length < 14) {
+              merged.push(m);
+            }
+          });
+          return merged;
+        });
+
+        if (isInitial && !initialDeepLink.match) {
+          const first = res.matches[0];
+          setSelectedMatchId(first.id);
+          if (res.eventsByMatchId[first.id]?.length) {
+            setMatchEvents(res.eventsByMatchId[first.id]);
+          }
+        }
+
+        if (res.source === 'espn-multi-league-live') {
+          setLastSyncedSource(
+            'ESPN Live Scoreboard (Champions League · Premier League · Ligue 1 · LaLiga · Serie A · Bundesliga)'
+          );
+        }
+      } finally {
+        if (mounted && isInitial) setIsSyncingMatches(false);
+      }
+    };
+
+    loadLiveScoreboard(true);
+    const pollId = window.setInterval(() => {
+      loadLiveScoreboard(false);
+    }, 30_000);
+
+    return () => {
+      mounted = false;
+      window.clearInterval(pollId);
+    };
+  }, []);
+
+  // Hydrate real 22-player starting lineups, pass network & shot map whenever selectedMatchId changes
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const targetMatch =
+      matches.find((m) => m.id === selectedMatchId) || matches[0];
+    if (!targetMatch) return;
+
+    let cancelled = false;
+    setIsLoadingLineup(true);
+
+    const cachedEvents = eventsCacheByMatchId[targetMatch.id] || [];
+    fetchEspnMatchSummaryAndLineup(targetMatch, cachedEvents)
+      .then((res) => {
+        if (cancelled) return;
+        setPlayers(res.players);
+        setPassLinks(res.passLinks);
+        setShotMap(res.shotMap);
+        if (res.events && res.events.length > 0) {
+          setMatchEvents(res.events);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingLineup(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedMatchId]);
+
+  // Fetch live league table standings whenever standingsLeagueSlug changes
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let cancelled = false;
+    setIsLoadingStandings(true);
+    fetchEspnLeagueStandings(standingsLeagueSlug)
+      .then((rows) => {
+        if (!cancelled && rows.length > 0) {
+          setLeagueStandings(rows);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingStandings(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [standingsLeagueSlug]);
+
+  // Fetch live ESPN breaking football news on boot
+  const refreshFootballNews = async () => {
+    if (typeof window === 'undefined') return;
+    setIsLoadingNews(true);
+    try {
+      const res = await fetchLiveFootballNews();
+      if (res.clusters.length > 0) {
+        setDiscoverClusters(res.clusters);
+      }
+    } finally {
+      setIsLoadingNews(false);
+    }
+  };
+
+  useEffect(() => {
+    refreshFootballNews();
+  }, []);
+
+  // Hydrate Supabase Watch Parties (Paris & London pubs + user events) and Squads
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    fetchSupabaseWatchParties(isAuthenticated ? user.id : undefined).then(
+      (cloudParties) => {
+        if (cloudParties.length > 0) {
+          setO2OEvents(cloudParties);
+        }
+      }
+    );
+
+    if (isAuthenticated && isUuid(user.id)) {
+      fetchSupabaseSquads(user.id).then((cloudSquads) => {
+        if (cloudSquads.length > 0) {
+          setSquads((prev) => {
+            const localFallbacks = prev.filter((s) => !s.isSupabaseBacked);
+            const combined = [...cloudSquads, ...localFallbacks];
+            return combined;
+          });
+          setActiveSquadId((curr) =>
+            isUuid(curr) ? curr : cloudSquads[0].id
+          );
+        }
+      });
+    }
+  }, [isAuthenticated, user.id]);
+
+  // Automatically join Squad if ?joinSquad=CODE was opened in URL once user is authenticated
+  useEffect(() => {
+    if (!isAuthenticated || !isUuid(user.id) || !pendingJoinSquadCode) return;
+    const code = pendingJoinSquadCode;
+    setPendingJoinSquadCode(null);
+    joinSupabaseSquadByCode({ inviteCode: code, userId: user.id }).then(
+      (res) => {
+        if (res.ok && res.squad) {
+          setSquads((prev) => [
+            res.squad!,
+            ...prev.filter((s) => s.id !== res.squad!.id),
+          ]);
+          setActiveSquadId(res.squad.id);
+          setActiveTab('social-squads');
+          triggerToast(
+            uiLanguage === 'fr'
+              ? `🎉 Vous avez rejoint le Squad « ${res.squad.name} » (${code}) !`
+              : `🎉 Joined Squad "${res.squad.name}" (${code})!`
+          );
+        } else if (res.error) {
+          triggerToast(res.error);
+        }
+      }
+    );
+  }, [isAuthenticated, user.id, pendingJoinSquadCode]);
+
+  // Load & subscribe to live Supabase Realtime WebSocket messages for active cloud Squad
+  useEffect(() => {
+    if (!isAuthenticated || !isUuid(activeSquadId)) return;
+
+    fetchSupabaseSquadMessages(activeSquadId).then((msgs) => {
+      setSquadMessages((prev) => {
+        const nonThisSquad = prev.filter((m) => m.squadId !== activeSquadId);
+        return [...nonThisSquad, ...msgs];
+      });
+    });
+
+    const unsub = subscribeToSquadRealtime(activeSquadId, (incoming) => {
+      setSquadMessages((prev) => {
+        if (prev.some((m) => m.id === incoming.id)) return prev;
+        return [...prev, incoming];
+      });
+    });
+
+    return unsub;
+  }, [isAuthenticated, activeSquadId]);
 
   useEffect(() => {
     try {
@@ -1338,6 +1600,26 @@ export const ScorecerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       savePersistedSquadMessages(next);
       return next;
     });
+
+    // Persist to Supabase Realtime Squad room if activeSquadId is a cloud UUID Squad
+    if (isAuthenticated && isUuid(activeSquadId) && isUuid(user.id)) {
+      postSupabaseSquadMessage({
+        squadId: activeSquadId,
+        userId: user.id,
+        authorName: newMsg.author,
+        authorHandle: newMsg.authorHandle,
+        avatarColor: newMsg.avatarColor,
+        subChannel: targetChannel,
+        content: text,
+        widget: enrichedWidget,
+      }).then((savedMsg) => {
+        if (savedMsg) {
+          setSquadMessages((prev) =>
+            prev.map((m) => (m.id === newMsg.id ? savedMsg : m))
+          );
+        }
+      });
+    }
     pushCloudSyncMutation('SQUAD_MESSAGE_POSTED', newMsg).then((res) => {
       setCloudTelemetry((prev) => ({
         ...prev,
@@ -1498,13 +1780,21 @@ export const ScorecerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const toggleO2ORSVP = (eventId: string) => {
+    const targetEv = o2oEvents.find((e) => e.id === eventId);
+    if (targetEv && isAuthenticated && isUuid(eventId) && isUuid(user.id)) {
+      toggleSupabaseWatchPartyRsvp({
+        watchPartyId: eventId,
+        userId: user.id,
+        currentlyRsvped: targetEv.isRSVPed,
+      }).catch(() => {});
+    }
     setO2OEvents((prev) =>
       prev.map((ev) => {
         if (ev.id !== eventId) return ev;
         const nextRSVP = !ev.isRSVPed;
         triggerToast(
           nextRSVP
-            ? `📍 RSVP Confirmed for "${ev.title}" at ${ev.venueName}! (+50 O2O FanScore)`
+            ? `📍 RSVP Confirmed for "${ev.title}" at ${ev.venueName}! (+50 FanScore)`
             : `RSVP cancelled for "${ev.title}".`
         );
         if (nextRSVP) {
@@ -1520,43 +1810,198 @@ export const ScorecerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const applyAsCertifiedHost = (venueName: string, city: string, clubFocus: string) => {
-    const newEvent: O2OEvent = {
-      id: `o2o-${Date.now()}`,
-      title: `${clubFocus} Official Community Watch Party & Tactical Meetup`,
-      type: 'watch-party',
-      city,
-      distanceKm: 0.8,
-      distanceMiles: 0.5,
-      lat: 51.5588,
-      lon: -0.1072,
-      venueName,
-      address: `${venueName}, ${city} Central Hub`,
-      dateTime: 'This Saturday • 19:30 Kickoff',
-      hostName: user.username,
-      hostVerified: true,
-      hostFanScore: user.fanScore + 200,
-      clubFocus,
-      attendeesCount: 1,
-      maxCapacity: 50,
-      isRSVPed: true,
-      perks: [
-        'Community Certified Host Event',
-        'Live Scorecer Squad Audio & Big Screen Sync',
-        '+100 Check-In FanScore Bonus',
-      ],
-    };
-    setO2OEvents((prev) => [newEvent, ...prev]);
+    if (isAuthenticated && isUuid(user.id)) {
+      createSupabaseWatchParty({
+        title: `${clubFocus} Supporter Watch Party at ${venueName}`,
+        venueName,
+        city,
+        clubFocus,
+        userId: user.id,
+      }).then((created) => {
+        if (created) {
+          setO2OEvents((prev) => [created, ...prev]);
+        }
+      });
+    } else {
+      const isParis = city.toLowerCase().includes('paris');
+      const newEvent: O2OEvent = {
+        id: `o2o-${Date.now()}`,
+        title: `${clubFocus} Official Community Watch Party`,
+        type: 'watch-party',
+        city,
+        distanceKm: 0.8,
+        distanceMiles: 0.5,
+        lat: isParis ? 48.862 : 51.5588,
+        lon: isParis ? 2.348 : -0.1072,
+        venueName,
+        address: `${venueName}, ${city}`,
+        dateTime: 'Upcoming Matchday · 20:00',
+        hostName: user.username,
+        hostVerified: true,
+        hostFanScore: user.fanScore + 200,
+        clubFocus,
+        attendeesCount: 1,
+        maxCapacity: 50,
+        isRSVPed: true,
+        perks: [
+          'Community Watch Party Host',
+          'Live Scorecer Second-Screen Sync',
+          '+100 Check-In FanScore Bonus',
+        ],
+      };
+      setO2OEvents((prev) => [newEvent, ...prev]);
+    }
     setUser((prev) => ({
       ...prev,
       isCertifiedHost: true,
       fanScore: prev.fanScore + 200,
-      badges: prev.badges.includes('Certified O2O Host')
+      badges: prev.badges.includes('Certified Watch Party Host')
         ? prev.badges
-        : ['Certified O2O Host', ...prev.badges],
+        : ['Certified Watch Party Host', ...prev.badges],
     }));
     triggerToast(
-      `🏆 Congratulations! You are now a Certified Scorecer O2O Host (+200 FanScore) and your event at ${venueName} is live!`
+      uiLanguage === 'fr'
+        ? `🏆 Soirée Match publiée à ${venueName} (${city}) ! (+200 FanScore)`
+        : `🏆 Watch Party published at ${venueName} (${city})! (+200 FanScore)`
     );
+  };
+
+  const toggleInvestorDemoMode = () => {
+    setInvestorDemoMode((prev) => {
+      const next = !prev;
+      triggerToast(
+        next
+          ? '🛠️ Architecture & Investor Demo HUDs enabled.'
+          : '⚽ Clean Fan-First UI active (technical HUDs hidden).'
+      );
+      return next;
+    });
+  };
+
+  const createNewSquad = async (params: {
+    name: string;
+    clubTag: string;
+    isPublic: boolean;
+  }): Promise<{ ok: boolean; inviteLink?: string; error?: string }> => {
+    const res = await createSupabaseSquad({
+      ...params,
+      userId: user.id,
+    });
+    if (!res.ok || !res.squad) {
+      return { ok: false, error: res.error };
+    }
+    setSquads((prev) => [res.squad!, ...prev]);
+    setActiveSquadId(res.squad.id);
+    const link = await copyDeepLinkToClipboard({
+      tab: 'social-squads',
+      joinSquad: res.squad.inviteCode,
+      lang: uiLanguage,
+    });
+    triggerToast(
+      uiLanguage === 'fr'
+        ? `✅ Squad « ${res.squad.name} » créé ! Lien d’invitation copié (${res.squad.inviteCode}).`
+        : `✅ Squad "${res.squad.name}" created! Invite link copied (${res.squad.inviteCode}).`
+    );
+    return { ok: true, inviteLink: link };
+  };
+
+  const joinSquadWithCode = async (
+    inviteCode: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const res = await joinSupabaseSquadByCode({
+      inviteCode,
+      userId: user.id,
+    });
+    if (!res.ok || !res.squad) {
+      return { ok: false, error: res.error };
+    }
+    setSquads((prev) => [
+      res.squad!,
+      ...prev.filter((s) => s.id !== res.squad!.id),
+    ]);
+    setActiveSquadId(res.squad.id);
+    triggerToast(
+      uiLanguage === 'fr'
+        ? `🎉 Rejoint le Squad « ${res.squad.name} » !`
+        : `🎉 Joined Squad "${res.squad.name}"!`
+    );
+    return { ok: true };
+  };
+
+  const sendSquadVoiceNote = async (params: {
+    blob: Blob;
+    mimeType: string;
+    durationSec: number;
+    channel?: SquadSubChannel;
+  }): Promise<boolean> => {
+    const uploaded = await uploadSquadVoiceNote({
+      userId: user.id,
+      blob: params.blob,
+      mimeType: params.mimeType,
+    });
+    if (!uploaded.ok || !uploaded.url) {
+      triggerToast(uploaded.error || 'Could not upload voice note.');
+      return false;
+    }
+
+    const targetChannel = params.channel || 'match-day-thread';
+    const label =
+      uiLanguage === 'fr'
+        ? `🎙️ Note vocale (${params.durationSec}s)`
+        : `🎙️ Voice reaction (${params.durationSec}s)`;
+
+    if (isUuid(activeSquadId) && isUuid(user.id)) {
+      const saved = await postSupabaseSquadMessage({
+        squadId: activeSquadId,
+        userId: user.id,
+        authorName: user.username,
+        authorHandle: user.handle,
+        avatarColor: user.avatarColor,
+        subChannel: targetChannel,
+        content: label,
+        voiceNoteUrl: uploaded.url,
+        voiceDurationSec: params.durationSec,
+      });
+      if (saved) {
+        setSquadMessages((prev) =>
+          prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]
+        );
+      }
+    } else {
+      const localVoiceMsg: SquadMessage = {
+        id: `vn-${Date.now()}`,
+        squadId: activeSquadId,
+        channel: targetChannel,
+        subChannel: targetChannel,
+        author: user.username,
+        authorHandle: user.handle,
+        avatarColor: user.avatarColor,
+        timestamp: 'Just now',
+        text: label,
+        voiceNoteUrl: uploaded.url,
+        voiceDurationSec: params.durationSec,
+        reactions: [{ emoji: '🎙️', count: 1 }],
+      };
+      setSquadMessages((prev) => [...prev, localVoiceMsg]);
+    }
+    triggerToast(
+      uiLanguage === 'fr'
+        ? '🎙️ Note vocale publiée dans le Squad !'
+        : '🎙️ Voice note posted to Squad!'
+    );
+    return true;
+  };
+
+  const submitProWaitlist = async (email: string) => {
+    const res = await joinScorecerProWaitlist({
+      email,
+      userId: isAuthenticated ? user.id : undefined,
+      favoriteClub: user.favoriteClubs[0],
+      locale: uiLanguage,
+    });
+    const msg = uiLanguage === 'fr' ? res.messageFr : res.messageEn;
+    if (res.ok) triggerToast(msg);
+    return { ok: res.ok, message: msg };
   };
 
   return (
@@ -1656,6 +2101,19 @@ export const ScorecerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setIsStoreReadinessOpen,
         isPaywallOpen,
         setIsPaywallOpen,
+        investorDemoMode,
+        toggleInvestorDemoMode,
+        isLoadingLineup,
+        leagueStandings,
+        standingsLeagueSlug,
+        setStandingsLeagueSlug,
+        isLoadingStandings,
+        isLoadingNews,
+        refreshFootballNews,
+        createNewSquad,
+        joinSquadWithCode,
+        sendSquadVoiceNote,
+        submitProWaitlist,
       }}
     >
       {children}

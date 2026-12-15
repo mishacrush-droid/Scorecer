@@ -3,8 +3,11 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   Layers,
   MessageSquare,
+  RefreshCw,
+  Radio,
   Sparkles,
 } from 'lucide-react';
 import { useScorecer } from '../../context/ScorecerContext';
@@ -50,6 +53,9 @@ export const DiscoverHubView: React.FC = () => {
   const {
     uiLanguage,
     discoverClusters,
+    isLoadingNews,
+    refreshFootballNews,
+    investorDemoMode,
     user,
     sendSquadMessage,
     setActiveTab,
@@ -60,13 +66,13 @@ export const DiscoverHubView: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedTier, setSelectedTier] = useState<string>('ALL');
   const [onlyMyClubs, setOnlyMyClubs] = useState<boolean>(false);
-  const [expandedId, setExpandedId] = useState<string | null>('clust-1');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const categories = [
     { id: 'ALL', en: 'All Stories', fr: 'Toutes les actualités' },
-    { id: 'Transfer Intelligence', en: 'Transfers', fr: 'Mercato' },
-    { id: 'Tactical Breakdown', en: 'Tactics', fr: 'Tactique' },
-    { id: 'Club D2C', en: 'Broadcasting', fr: 'Diffusion' },
+    { id: 'Transfer Intelligence', en: 'Transfers & News', fr: 'Mercato & Infos' },
+    { id: 'Tactical Breakdown', en: 'Match Reports & Tactics', fr: 'Matchs & Tactique' },
+    { id: 'Club D2C', en: 'European Football', fr: 'Football Européen' },
   ];
 
   const filteredClusters = discoverClusters.filter((c) => {
@@ -86,6 +92,8 @@ export const DiscoverHubView: React.FC = () => {
     return true;
   });
 
+  const liveNewsCount = discoverClusters.filter((c) => Boolean(c.externalUrl)).length;
+
   const getTierBadgeStyle = (tier?: string) => {
     if (tier === 'Tier 1') {
       return 'bg-[#B8FF01]/15 text-[#B8FF01] border-[#B8FF01]/40';
@@ -101,7 +109,7 @@ export const DiscoverHubView: React.FC = () => {
       {/* =====================================================================
           HERO BANNER — "Home stays clean. Discover holds the noise."
       ===================================================================== */}
-      <section className="relative border-b border-[#162B1E] overflow-hidden py-16 lg:py-24 px-6">
+      <section className="relative border-b border-[#162B1E] overflow-hidden py-14 lg:py-20 px-6">
         <img
           src="/images/tactical-pitch.jpg"
           alt="Tactical pitch view"
@@ -112,26 +120,62 @@ export const DiscoverHubView: React.FC = () => {
 
         <div className="relative z-10 max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-end justify-between gap-8">
           <div className="max-w-2xl space-y-4">
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#B8FF01]">
-              {isFr
-                ? 'EXPLORER · TIERS DE FIABILITÉ NLP'
-                : 'DISCOVER · NLP SOURCE RELIABILITY TIERS'}
-            </p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#00F59B]/15 border border-[#00F59B]/40 font-mono text-[11px] font-semibold text-[#00F59B]">
+                <Radio className="w-3 h-3 animate-pulse" />
+                {liveNewsCount > 0
+                  ? isFr
+                    ? `FLUX EN DIRECT · ${liveNewsCount} INFOS VÉRIFIÉES`
+                    : `LIVE WIRE · ${liveNewsCount} REAL STORIES`
+                  : isFr
+                  ? 'FIL VÉRIFIÉ'
+                  : 'VERIFIED WIRE'}
+              </span>
+              {investorDemoMode && (
+                <span className="font-mono text-xs uppercase tracking-[0.18em] text-[#B8FF01]">
+                  NLP DEDUPLICATION & SOURCE TIERS
+                </span>
+              )}
+            </div>
+
             <h1 className="font-display text-3xl sm:text-5xl font-bold text-white tracking-tight leading-tight">
               {isFr
-                ? 'L’accueil reste pur. Découvrir filtre le bruit.'
-                : 'Home stays clean. Discover holds the noise.'}
+                ? 'Toute l’actualité du football européen, sans le bruit.'
+                : 'Breaking football news, minus the rumor spam.'}
             </h1>
             <p className="text-base sm:text-lg text-slate-300 leading-relaxed">
               {isFr
-                ? 'Au lieu de cinq articles identiques sur la même rumeur mercato, notre IA regroupe les sources en un seul récit vérifié avec son Tier de Fiabilité (Tier 1 Officiel, Tier 2 Journaliste Accrédité, Tier 3 Agrégateur).'
-                : 'Instead of five repetitive articles repeating the same transfer rumor, Scorecer groups global reports into one clean storyline with explicit Source Reliability Tiers (Tier 1, Tier 2, Tier 3).'}
+                ? 'Suivez les dernières infos officielles, analyses de matchs et mouvements mercato à travers la Ligue des Champions, la Premier League, la Ligue 1 et la Liga, classés par niveau de fiabilité.'
+                : 'Follow breaking stories, match reports, and transfer updates across the Champions League, Premier League, LaLiga, Serie A, Bundesliga, and Ligue 1 — tagged by source reliability.'}
             </p>
           </div>
 
-          {/* Filter by My Clubs Toggle */}
+          {/* Live Refresh & Filter by My Clubs Controls */}
           <div className="flex flex-wrap items-center gap-3 self-start lg:self-end">
             <button
+              type="button"
+              onClick={() => void refreshFootballNews()}
+              disabled={isLoadingNews}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#08140C]/90 hover:bg-[#0B1A11] text-slate-200 border border-[#1F3B2A] hover:border-[#B8FF01]/50 text-xs font-mono transition-all cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 text-[#B8FF01] ${
+                  isLoadingNews ? 'animate-spin' : ''
+                }`}
+              />
+              <span>
+                {isLoadingNews
+                  ? isFr
+                    ? 'Actualisation...'
+                    : 'Refreshing...'
+                  : isFr
+                  ? 'Actualiser en direct'
+                  : 'Refresh Live News'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setOnlyMyClubs(!onlyMyClubs)}
               className={`px-4 py-2.5 rounded-lg border text-xs font-mono transition-all cursor-pointer ${
                 onlyMyClubs
@@ -139,16 +183,16 @@ export const DiscoverHubView: React.FC = () => {
                   : 'bg-[#08140C]/90 text-slate-200 border-[#1F3B2A] hover:border-[#B8FF01]/50'
               }`}
             >
-              {isFr ? '★ Mes clubs favoris uniquement' : '★ My Followed Clubs Only'}
+              {isFr ? '★ Mes clubs suivis' : '★ My Followed Clubs'}
             </button>
           </div>
         </div>
       </section>
 
       {/* =====================================================================
-          CATEGORY FILTER & DEDUPLICATED STORY CARDS
+          CATEGORY FILTER & LIVE / VERIFIED STORY CARDS
       ===================================================================== */}
-      <section className="py-16 lg:py-24 px-6">
+      <section className="py-12 lg:py-20 px-6">
         <div className="max-w-7xl mx-auto space-y-10">
           {/* Category & Source Reliability Tier Tabs */}
           <div className="flex flex-col gap-4 border-b border-[#162B1E] pb-5">
@@ -159,6 +203,7 @@ export const DiscoverHubView: React.FC = () => {
                   return (
                     <button
                       key={cat.id}
+                      type="button"
                       onClick={() => setSelectedCategory(cat.id)}
                       className={`px-4 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                         active
@@ -172,32 +217,36 @@ export const DiscoverHubView: React.FC = () => {
                 })}
               </div>
 
-              <span className="font-mono text-xs text-slate-400">
+              <span className="font-mono text-xs text-slate-400 tabular-nums">
                 {isFr
-                  ? '16 articles redondants condensés en 3 récits vérifiés'
-                  : '16 redundant reports condensed into 3 verified timelines'}
+                  ? `${filteredClusters.length} actualités vérifiées affichées`
+                  : `${filteredClusters.length} verified football stories`}
               </span>
             </div>
 
             {/* Source Reliability Tier Filter Pills */}
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400 mr-1">
-                {isFr ? 'Tier de Source :' : 'Source Reliability Tier:'}
+                {isFr ? 'Fiabilité :' : 'Source Tier:'}
               </span>
               {[
-                { id: 'ALL', label: isFr ? 'Tous les Tiers' : 'All Tiers' },
+                { id: 'ALL', label: isFr ? 'Toutes les sources' : 'All Sources' },
                 {
                   id: 'Tier 1',
-                  label: 'Tier 1: Official Club / Broadcast',
+                  label: isFr ? 'Tier 1 · Officiel & Médias Majeurs' : 'Tier 1 · Official & Major Media',
                 },
                 {
                   id: 'Tier 2',
-                  label: 'Tier 2: Verified Beat Reporter',
+                  label: isFr ? 'Tier 2 · Journalistes Accrédités' : 'Tier 2 · Beat Reporters',
                 },
-                {
-                  id: 'Tier 3',
-                  label: 'Tier 3: Speculative Aggregator',
-                },
+                ...(investorDemoMode
+                  ? [
+                      {
+                        id: 'Tier 3',
+                        label: 'Tier 3 · Speculative Aggregator',
+                      },
+                    ]
+                  : []),
               ].map((t) => {
                 const active = selectedTier === t.id;
                 return (
@@ -218,6 +267,28 @@ export const DiscoverHubView: React.FC = () => {
             </div>
           </div>
 
+          {/* Empty Filter State */}
+          {filteredClusters.length === 0 && (
+            <div className="rounded-2xl bg-[#08140C] border border-[#162B1E] p-8 text-center space-y-3">
+              <p className="text-sm text-slate-300">
+                {isFr
+                  ? 'Aucune actualité ne correspond à ces filtres pour le moment.'
+                  : 'No stories match your current filters right now.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory('ALL');
+                  setSelectedTier('ALL');
+                  setOnlyMyClubs(false);
+                }}
+                className="px-4 py-2 rounded-lg bg-[#B8FF01] text-[#050D08] text-xs font-semibold cursor-pointer"
+              >
+                {isFr ? 'Réinitialiser les filtres' : 'Reset Filters'}
+              </button>
+            </div>
+          )}
+
           {/* Story List */}
           <div className="space-y-8">
             {filteredClusters.map((cluster, idx) => {
@@ -225,26 +296,37 @@ export const DiscoverHubView: React.FC = () => {
               const headline = isFr && frData ? frData.headline : cluster.headline;
               const summary = isFr && frData ? frData.aiSummary : cluster.aiSummary;
               const catLabel = isFr && frData ? frData.category : cluster.category;
-              const imgUrl = STORY_IMAGES[idx % STORY_IMAGES.length];
+              const fallbackImg = STORY_IMAGES[idx % STORY_IMAGES.length];
+              const imgUrl = cluster.imageUrl || fallbackImg;
               const isExpanded = expandedId === cluster.id;
               const tierLabel =
                 cluster.reliabilityLabel ||
                 (cluster.reliabilityTier === 'Tier 1'
-                  ? 'Tier 1: Official Club / Broadcast'
+                  ? isFr
+                    ? 'Tier 1 · Source Officielle'
+                    : 'Tier 1 · Verified Desk'
                   : cluster.reliabilityTier === 'Tier 2'
-                  ? 'Tier 2: Verified Beat Reporter'
-                  : 'Tier 3: Speculative Aggregator');
+                  ? isFr
+                    ? 'Tier 2 · Journaliste Accrédité'
+                    : 'Tier 2 · Beat Reporter'
+                  : 'Tier 3 · Aggregator');
 
               return (
                 <article
                   key={cluster.id}
-                  className="rounded-2xl bg-[#08140C] border border-[#162B1E] overflow-hidden grid grid-cols-1 lg:grid-cols-12"
+                  className="rounded-2xl bg-[#08140C] border border-[#162B1E] hover:border-[#244430] transition-colors overflow-hidden grid grid-cols-1 lg:grid-cols-12"
                 >
                   {/* Left Visual Column (5 cols) */}
-                  <div className="lg:col-span-5 relative min-h-[240px] bg-black overflow-hidden">
+                  <div className="lg:col-span-5 relative min-h-[240px] sm:min-h-[270px] bg-black overflow-hidden">
                     <img
                       src={imgUrl}
                       alt={headline}
+                      onError={(e) => {
+                        const target = e.currentTarget;
+                        if (target.src !== fallbackImg) {
+                          target.src = fallbackImg;
+                        }
+                      }}
                       className="w-full h-full object-cover"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-[#050D08] via-transparent to-[#050D08]/50" />
@@ -263,14 +345,20 @@ export const DiscoverHubView: React.FC = () => {
                     </div>
 
                     <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between text-xs font-mono">
-                      <span className="inline-flex items-center gap-1.5 text-slate-200 bg-[#050D08]/80 px-2.5 py-1 rounded border border-[#1F3B2A] tabular-nums">
-                        <Layers className="w-3.5 h-3.5 text-[#B8FF01]" />
-                        {cluster.mergedArticlesCount}{' '}
-                        {isFr ? 'articles fusionnés' : 'articles merged'}
-                      </span>
+                      {(investorDemoMode || cluster.mergedArticlesCount > 1) ? (
+                        <span className="inline-flex items-center gap-1.5 text-slate-200 bg-[#050D08]/85 px-2.5 py-1 rounded border border-[#1F3B2A] tabular-nums">
+                          <Layers className="w-3.5 h-3.5 text-[#B8FF01]" />
+                          {cluster.mergedArticlesCount}{' '}
+                          {isFr ? 'sources recoupées' : 'sources cross-checked'}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-slate-200 bg-[#050D08]/85 px-2.5 py-1 rounded border border-[#1F3B2A]">
+                          {cluster.sources[0]?.publisher || 'ESPN Football Desk'}
+                        </span>
+                      )}
                       <span className="px-2.5 py-1 rounded bg-[#B8FF01] text-[#050D08] font-bold tabular-nums">
                         {cluster.reliabilityScore}%{' '}
-                        {isFr ? 'Fiabilité' : 'Verified'}
+                        {isFr ? 'Vérifié' : 'Verified'}
                       </span>
                     </div>
                   </div>
@@ -287,17 +375,8 @@ export const DiscoverHubView: React.FC = () => {
                             {club}
                           </span>
                         ))}
-                        <span
-                          className={`text-[11px] font-mono px-2.5 py-0.5 rounded border ${getTierBadgeStyle(
-                            cluster.reliabilityTier
-                          )}`}
-                        >
-                          {tierLabel}
-                        </span>
                         <span className="text-xs font-mono text-slate-400 ml-auto tabular-nums">
-                          {cluster.verifiedAtTimestamp
-                            ? `Verified ${cluster.verifiedAtTimestamp}`
-                            : cluster.updatedAgo}
+                          {cluster.updatedAgo || cluster.verifiedAtTimestamp}
                         </span>
                       </div>
 
@@ -310,10 +389,11 @@ export const DiscoverHubView: React.FC = () => {
                       </p>
                     </div>
 
-                    {/* Expandable Source Breakdown & Share to Squad */}
-                    <div className="space-y-4 pt-2 border-t border-[#162B1E]">
+                    {/* Expandable Source Breakdown, Full Article Link & Share to Squad */}
+                    <div className="space-y-4 pt-3 border-t border-[#162B1E]">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <button
+                          type="button"
                           onClick={() =>
                             setExpandedId(isExpanded ? null : cluster.id)
                           }
@@ -322,8 +402,8 @@ export const DiscoverHubView: React.FC = () => {
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           <span>
                             {isFr
-                              ? `Voir les ${cluster.sources.length} sources regroupées`
-                              : `View ${cluster.sources.length} grouped sources`}
+                              ? `Détail des sources (${cluster.sources.length})`
+                              : `Source details (${cluster.sources.length})`}
                           </span>
                           {isExpanded ? (
                             <ChevronUp className="w-3.5 h-3.5" />
@@ -332,22 +412,39 @@ export const DiscoverHubView: React.FC = () => {
                           )}
                         </button>
 
-                        <button
-                          onClick={() => {
-                            sendSquadMessage(
-                              isFr
-                                ? `Que pensez-vous de cette info vérifiée ? « ${headline} »`
-                                : `Thoughts on this verified story? "${headline}"`
-                            );
-                            setActiveTab('social-squads');
-                          }}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0B1A11] hover:bg-[#132A1C] border border-[#1F3B2A] text-xs font-medium text-white cursor-pointer"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5 text-[#B8FF01]" />
-                          <span>
-                            {isFr ? 'En discuter dans Squads' : 'Discuss in Squad'}
-                          </span>
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          {cluster.externalUrl && (
+                            <a
+                              href={cluster.externalUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#050D08] hover:bg-[#0B1A11] border border-[#1F3B2A] hover:border-[#B8FF01]/50 text-xs font-medium text-slate-200 hover:text-white transition-colors"
+                            >
+                              <span>
+                                {isFr ? 'Lire l’article complet' : 'Read full report'}
+                              </span>
+                              <ExternalLink className="w-3.5 h-3.5 text-[#B8FF01]" />
+                            </a>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              sendSquadMessage(
+                                isFr
+                                  ? `Que pensez-vous de cette info ? « ${headline} »`
+                                  : `Thoughts on this story? "${headline}"`
+                              );
+                              setActiveTab('social-squads');
+                            }}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0B1A11] hover:bg-[#132A1C] border border-[#1F3B2A] text-xs font-medium text-white cursor-pointer"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5 text-[#B8FF01]" />
+                            <span>
+                              {isFr ? 'Partager au Squad' : 'Discuss in Squad'}
+                            </span>
+                          </button>
+                        </div>
                       </div>
 
                       {isExpanded && (
@@ -394,10 +491,11 @@ export const DiscoverHubView: React.FC = () => {
               <p className="text-sm text-slate-400">
                 {isFr
                   ? 'Choisissez vos équipes et compétitions pour filtrer automatiquement votre fil.'
-                  : 'Select your teams and leagues to filter transfer timelines automatically.'}
+                  : 'Select your teams and leagues to filter breaking football stories automatically.'}
               </p>
             </div>
             <button
+              type="button"
               onClick={() => openAuthModal('signup')}
               className="px-5 py-2.5 rounded-lg bg-[#B8FF01] hover:bg-[#c8ff38] text-[#050D08] font-semibold text-sm cursor-pointer shrink-0"
             >

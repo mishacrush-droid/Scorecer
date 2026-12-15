@@ -1,30 +1,36 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Award,
   Bot,
   Check,
   CheckCircle2,
   Code2,
+  Copy,
   Crosshair,
   Film,
   Flame,
   Gift,
+  Link2,
   MapPin,
   MessageSquare,
   Mic,
   MicOff,
   Pin,
+  Plus,
   Radio,
   Send,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Square,
   ThumbsUp,
   TrendingUp,
+  UserPlus,
   Volume2,
   Zap,
 } from 'lucide-react';
 import { useScorecer } from '../../context/ScorecerContext';
+import { copyDeepLinkToClipboard } from '../../services/deepLinkService';
 import {
   SharedLiveWidget,
   SquadMessage,
@@ -214,6 +220,10 @@ export const SquadsAndSocialView: React.FC = () => {
     triggerToast,
     pureTacticalMode,
     togglePureTacticalMode,
+    investorDemoMode,
+    createNewSquad,
+    joinSquadWithCode,
+    sendSquadVoiceNote,
   } = useScorecer();
 
   const isFr = uiLanguage === 'fr';
@@ -232,6 +242,169 @@ export const SquadsAndSocialView: React.FC = () => {
   const [localReactionBumps, setLocalReactionBumps] = useState<
     Record<string, number>
   >({});
+
+  // Create / Join Realtime Supabase Squad State
+  const [showCreateSquad, setShowCreateSquad] = useState<boolean>(false);
+  const [showJoinSquad, setShowJoinSquad] = useState<boolean>(false);
+  const [newSquadName, setNewSquadName] = useState<string>('');
+  const [newSquadClub, setNewSquadClub] = useState<string>(
+    user.favoriteClubs[0] || 'UEFA Champions League'
+  );
+  const [joinCodeInput, setJoinCodeInput] = useState<string>('');
+  const [squadActionBusy, setSquadActionBusy] = useState<boolean>(false);
+
+  // 15-Second Voice Note Recorder State (MediaRecorder -> Supabase Storage)
+  const [isRecordingVoice, setIsRecordingVoice] = useState<boolean>(false);
+  const [recordingSec, setRecordingSec] = useState<number>(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<number | null>(null);
+  const recordStartMsRef = useRef<number>(0);
+
+  const handleCreateSquadSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newSquadName.trim() || squadActionBusy) return;
+    setSquadActionBusy(true);
+    try {
+      const res = await createNewSquad({
+        name: newSquadName.trim(),
+        clubTag: newSquadClub.trim() || 'UEFA Champions League',
+        isPublic: false,
+      });
+      if (res.ok) {
+        setNewSquadName('');
+        setShowCreateSquad(false);
+      } else if (res.error) {
+        triggerToast(res.error);
+      }
+    } finally {
+      setSquadActionBusy(false);
+    }
+  };
+
+  const handleJoinSquadSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!joinCodeInput.trim() || squadActionBusy) return;
+    setSquadActionBusy(true);
+    try {
+      const res = await joinSquadWithCode(joinCodeInput.trim());
+      if (res.ok) {
+        setJoinCodeInput('');
+        setShowJoinSquad(false);
+      } else if (res.error) {
+        triggerToast(res.error);
+      }
+    } finally {
+      setSquadActionBusy(false);
+    }
+  };
+
+  const handleCopySquadInvite = async (inviteCode?: string) => {
+    const code = inviteCode || 'UCL2026';
+    const link = await copyDeepLinkToClipboard({
+      tab: 'social-squads',
+      joinSquad: code,
+      lang: uiLanguage,
+    });
+    triggerToast(
+      isFr
+        ? `🔗 Lien d’invitation Squad copié (${code}) : ${link}`
+        : `🔗 Squad invite link copied (${code}): ${link}`
+    );
+  };
+
+  const stopVoiceNoteRecording = () => {
+    if (recordTimerRef.current) {
+      window.clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    if (
+      mediaRecorderRef.current &&
+      mediaRecorderRef.current.state !== 'inactive'
+    ) {
+      mediaRecorderRef.current.stop();
+    }
+    setIsRecordingVoice(false);
+  };
+
+  const startVoiceNoteRecording = async () => {
+    if (isRecordingVoice) {
+      stopVoiceNoteRecording();
+      return;
+    }
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      triggerToast(
+        isFr
+          ? 'Microphone non disponible sur cet appareil.'
+          : 'Microphone recording is not supported in this browser.'
+      );
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+        ? 'audio/mp4'
+        : '';
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+
+      audioChunksRef.current = [];
+      recordStartMsRef.current = Date.now();
+      setRecordingSec(0);
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const durationSec = Math.max(
+          1,
+          Math.min(15, Math.round((Date.now() - recordStartMsRef.current) / 1000))
+        );
+        const finalMime = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(audioChunksRef.current, { type: finalMime });
+        if (blob.size > 0) {
+          await sendSquadVoiceNote({
+            blob,
+            mimeType: finalMime,
+            durationSec,
+            channel: activeSubChannel,
+          });
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecordingVoice(true);
+
+      recordTimerRef.current = window.setInterval(() => {
+        const elapsed = Math.round(
+          (Date.now() - recordStartMsRef.current) / 1000
+        );
+        setRecordingSec(elapsed);
+        if (elapsed >= 15) {
+          stopVoiceNoteRecording();
+        }
+      }, 500);
+    } catch {
+      triggerToast(
+        isFr
+          ? 'Autorisez le microphone pour enregistrer une note vocale de 15s.'
+          : 'Allow microphone access to record a 15-second Squad voice note.'
+      );
+    }
+  };
 
   // Megathread Moderation State
   const [megaInput, setMegaInput] = useState<string>('');
@@ -589,15 +762,114 @@ export const SquadsAndSocialView: React.FC = () => {
             {/* Left Column (4 cols): 3 Squad Switcher Cards + Voice Room Control + Highlight Preview */}
             <div className="lg:col-span-4 space-y-5">
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-xs uppercase tracking-wider text-slate-400">
-                    {isFr ? 'VOS 3 SQUADS ACTIFS' : 'YOUR 3 ACTIVE SQUADS'}
+                    {isFr ? 'VOS SQUADS EN TEMPS RÉEL' : 'YOUR REALTIME SQUADS'}
                   </span>
-                  <span className="font-mono text-xs text-[#B8FF01]">
-                    {currentSquad.onlineCount}/{currentSquad.memberCount}{' '}
-                    {isFr ? 'en ligne' : 'online'}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCreateSquad(!showCreateSquad);
+                        setShowJoinSquad(false);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#B8FF01] text-[#050D08] font-bold text-[11px] cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>{isFr ? 'Créer' : 'Create'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowJoinSquad(!showJoinSquad);
+                        setShowCreateSquad(false);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#08140C] border border-[#1E3B29] text-slate-200 font-semibold text-[11px] cursor-pointer hover:border-[#B8FF01]/50"
+                    >
+                      <UserPlus className="w-3 h-3 text-[#B8FF01]" />
+                      <span>{isFr ? 'Rejoindre' : 'Join Code'}</span>
+                    </button>
+                  </div>
                 </div>
+
+                {/* Create New Supabase Squad Form */}
+                {showCreateSquad && (
+                  <form
+                    onSubmit={handleCreateSquadSubmit}
+                    className="p-3.5 rounded-xl bg-[#08140C] border border-[#B8FF01]/50 space-y-2.5 text-xs"
+                  >
+                    <div className="font-bold text-white">
+                      {isFr
+                        ? 'Créer un Squad privé (Supabase Realtime)'
+                        : 'Create a private Squad (Supabase Realtime)'}
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      value={newSquadName}
+                      onChange={(e) => setNewSquadName(e.target.value)}
+                      placeholder={
+                        isFr
+                          ? 'Nom du Squad (ex: Les Amis du Parc)'
+                          : 'Squad name (e.g. Champions League Crew)'
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-[#050D08] border border-[#1A3324] text-white outline-none focus:border-[#B8FF01]"
+                    />
+                    <input
+                      type="text"
+                      value={newSquadClub}
+                      onChange={(e) => setNewSquadClub(e.target.value)}
+                      placeholder={isFr ? 'Club ou Ligue' : 'Club or League tag'}
+                      className="w-full px-3 py-2 rounded-lg bg-[#050D08] border border-[#1A3324] text-white outline-none focus:border-[#B8FF01]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={squadActionBusy}
+                      className="w-full py-2 rounded-lg bg-[#B8FF01] text-[#050D08] font-bold cursor-pointer disabled:opacity-60"
+                    >
+                      {squadActionBusy
+                        ? isFr
+                          ? 'Création...'
+                          : 'Creating...'
+                        : isFr
+                        ? 'Créer & Copier le lien d’invitation'
+                        : 'Create & Copy Invite Link'}
+                    </button>
+                  </form>
+                )}
+
+                {/* Join Squad by Invite Code Form */}
+                {showJoinSquad && (
+                  <form
+                    onSubmit={handleJoinSquadSubmit}
+                    className="p-3.5 rounded-xl bg-[#08140C] border border-[#B8FF01]/50 space-y-2.5 text-xs"
+                  >
+                    <div className="font-bold text-white">
+                      {isFr
+                        ? 'Rejoindre avec un code Squad (ex: UCL2026)'
+                        : 'Enter Squad Invite Code (e.g. UCL2026, PARISC75)'}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={joinCodeInput}
+                        onChange={(e) =>
+                          setJoinCodeInput(e.target.value.toUpperCase())
+                        }
+                        placeholder="UCL2026"
+                        className="flex-1 px-3 py-2 rounded-lg bg-[#050D08] border border-[#1A3324] font-mono uppercase text-white outline-none focus:border-[#B8FF01]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={squadActionBusy}
+                        className="px-4 py-2 rounded-lg bg-[#B8FF01] text-[#050D08] font-bold cursor-pointer"
+                      >
+                        {isFr ? 'Rejoindre' : 'Join'}
+                      </button>
+                    </div>
+                  </form>
+                )}
 
                 {squads.map((sq) => {
                   const isSelected = sq.id === activeSquadId;
@@ -627,12 +899,22 @@ export const SquadsAndSocialView: React.FC = () => {
                       <h3 className="font-display font-bold text-base text-white">
                         {displayName}
                       </h3>
-                      <p className="text-xs text-slate-400 mt-1">
-                        {sq.activeVoiceMembers.length}{' '}
-                        {isFr
-                          ? 'amis dans le salon vocal'
-                          : 'friends in voice room'}
-                      </p>
+                      <div className="flex items-center justify-between text-xs text-slate-400 mt-1">
+                        <span>
+                          {sq.isSupabaseBacked
+                            ? isFr
+                              ? '● Salon Supabase Realtime'
+                              : '● Live Supabase Room'
+                            : `${sq.activeVoiceMembers.length} ${
+                                isFr ? 'amis connectés' : 'friends active'
+                              }`}
+                        </span>
+                        {sq.inviteCode && (
+                          <span className="font-mono text-[11px] text-[#B8FF01]">
+                            #{sq.inviteCode}
+                          </span>
+                        )}
+                      </div>
                     </button>
                   );
                 })}
@@ -645,13 +927,15 @@ export const SquadsAndSocialView: React.FC = () => {
                     <Radio className="w-4 h-4 text-[#B8FF01] animate-pulse" />
                     <span className="font-mono text-xs uppercase tracking-wider text-[#B8FF01] font-semibold">
                       {isFr
-                        ? 'SALON VOCAL LIVEKIT SFU'
-                        : 'LIVEKIT CLOUD WEBRTC SFU'}
+                        ? 'SALON VOCAL WATCH PARTY'
+                        : 'SQUAD VOICE WATCH PARTY'}
                     </span>
                   </div>
-                  <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#050D08] border border-[#1F3B2A] text-cyan-400">
-                    $0.00025–$0.0004/min vs Agora
-                  </span>
+                  {investorDemoMode && (
+                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#050D08] border border-[#1F3B2A] text-cyan-400">
+                      $0.00025–$0.0004/min vs Agora
+                    </span>
+                  )}
                 </div>
 
                 <p className="text-[11px] text-slate-400 leading-relaxed">
@@ -836,14 +1120,28 @@ export const SquadsAndSocialView: React.FC = () => {
                     </div>
                     <p className="text-xs text-slate-400 mt-0.5">
                       {isFr
-                        ? 'Architecture Squads 3-Canaux · Les widgets JSON se synchronisent à 60fps avec le match.'
-                        : '3-Channel Squads Architecture · Shared JSON pointer widgets render at 60fps synced to match clock.'}
+                        ? 'Invitez vos amis en 1 clic · messages, notes vocales 15s et cartes xG synchronisés en temps réel.'
+                        : 'Invite friends in 1 click · real-time messages, 15s voice notes, and live xG cards.'}
                     </p>
                   </div>
 
-                  <span className="font-mono text-xs px-3 py-1 rounded-md bg-[#050D08] border border-[#162B1E] text-[#B8FF01]">
-                    {currentSquad.onlineCount} {isFr ? 'connectés' : 'in chat'}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopySquadInvite(currentSquad.inviteCode)
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B8FF01]/15 hover:bg-[#B8FF01]/25 border border-[#B8FF01]/40 text-xs font-semibold text-[#B8FF01] cursor-pointer"
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      <span>
+                        {isFr
+                          ? `Inviter (${currentSquad.inviteCode || 'UCL2026'})`
+                          : `Copy Invite Link (${currentSquad.inviteCode || 'UCL2026'})`}
+                      </span>
+                      <Copy className="w-3 h-3" />
+                    </button>
+                  </div>
                 </div>
 
                 {/* 3-Channel Sub-Navigation */}
@@ -948,6 +1246,17 @@ export const SquadsAndSocialView: React.FC = () => {
                         {localizedText}
                       </p>
 
+                      {msg.voiceNoteUrl && (
+                        <div className="p-2.5 rounded-xl bg-[#0B1A11] border border-[#1E3B29] flex items-center gap-3">
+                          <Mic className="w-4 h-4 text-[#B8FF01] shrink-0" />
+                          <audio
+                            controls
+                            src={msg.voiceNoteUrl}
+                            className="h-8 w-full max-w-sm"
+                          />
+                        </div>
+                      )}
+
                       {/* Embedded Live 60fps JSON Pointer Widget inside Message */}
                       {msg.widget && (
                         <div className="rounded-lg bg-[#0B1A11] border border-[#1F3B2A] p-3.5 space-y-2.5">
@@ -987,7 +1296,8 @@ export const SquadsAndSocialView: React.FC = () => {
                             </div>
                           </div>
 
-                          {/* Lightweight JSON Pointer Pill */}
+                          {/* Lightweight JSON Pointer Pill (Investor Mode Only) */}
+                          {investorDemoMode && (
                           <div className="pt-2 border-t border-[#162B1E] flex items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
                             <span className="inline-flex items-center gap-1 text-cyan-400">
                               <Code2 className="w-3 h-3" />
@@ -997,6 +1307,7 @@ export const SquadsAndSocialView: React.FC = () => {
                               {`{ "widgetType": "${widgetPointer.widgetType}", "matchId": "${widgetPointer.matchId}", "sharedAtMinute": ${widgetPointer.sharedAtMinute} }`}
                             </code>
                           </div>
+                          )}
                         </div>
                       )}
 
@@ -1094,7 +1405,7 @@ export const SquadsAndSocialView: React.FC = () => {
 
                 <form
                   onSubmit={handleSendSquadChat}
-                  className="flex items-center gap-2.5 pt-1"
+                  className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-1"
                 >
                   <input
                     type="text"
@@ -1103,10 +1414,40 @@ export const SquadsAndSocialView: React.FC = () => {
                     placeholder={
                       isFr
                         ? 'Écrire un message à votre Squad...'
-                        : `Message ${currentSquad.name} (${activeSubChannel})...`
+                        : `Message ${currentSquad.name}...`
                     }
-                    className="flex-1 bg-[#050D08] border border-[#1F3B2A] focus:border-[#B8FF01] rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none"
+                    className="flex-1 min-w-[180px] bg-[#050D08] border border-[#1F3B2A] focus:border-[#B8FF01] rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none"
                   />
+                  <button
+                    type="button"
+                    onClick={startVoiceNoteRecording}
+                    className={`px-3.5 py-2.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                      isRecordingVoice
+                        ? 'bg-rose-500 text-white border-rose-400 animate-pulse'
+                        : 'bg-[#050D08] hover:bg-[#112619] text-slate-200 border-[#1F3B2A] hover:border-[#B8FF01]/50'
+                    }`}
+                    title={
+                      isFr
+                        ? 'Enregistrer une note vocale de 15s max'
+                        : 'Record up to a 15-second voice note'
+                    }
+                  >
+                    {isRecordingVoice ? (
+                      <>
+                        <Square className="w-3.5 h-3.5 fill-current" />
+                        <span className="font-mono tabular-nums">
+                          {recordingSec}s / 15s
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="w-3.5 h-3.5 text-[#B8FF01]" />
+                        <span className="hidden sm:inline">
+                          {isFr ? 'Vocal 15s' : '15s Voice'}
+                        </span>
+                      </>
+                    )}
+                  </button>
                   <button
                     type="submit"
                     className="px-5 py-2.5 rounded-lg bg-[#B8FF01] hover:bg-[#c8ff38] text-[#050D08] font-semibold text-sm transition-colors cursor-pointer flex items-center gap-1.5"

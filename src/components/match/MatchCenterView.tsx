@@ -27,6 +27,7 @@ import { useScorecer } from '../../context/ScorecerContext';
 import { DataFeedTierPhase, MatchEvent, PlayerTelemetry, ShotPoint } from '../../types/scorecer';
 import { RealMatchDataImporter } from './RealMatchDataImporter';
 import { NativeLockScreenSimulatorHUD } from './NativeLockScreenSimulatorHUD';
+import { MatchCompanionDrawer } from './MatchCompanionDrawer';
 import {
   TELEMETRY_PROVIDER_PHASES,
   buildPlayerRatingLedger,
@@ -62,6 +63,8 @@ export const MatchCenterView: React.FC = () => {
     setIsPaywallOpen,
     simulateMatchStatusChange,
     simulateMoneylineShift,
+    investorDemoMode,
+    isLoadingLineup,
   } = useScorecer();
 
   const isFr = uiLanguage === 'fr';
@@ -83,7 +86,8 @@ export const MatchCenterView: React.FC = () => {
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  const isPPVUnlocked = user.unlockedPPVMatches.includes(activeMatch.id);
+  // 100% Free Early-Access Beta: all highlight streams & tactical cameras unlocked for fans
+  const isPPVUnlocked = true || user.unlockedPPVMatches.includes(activeMatch.id);
 
   const selectedPlayer: PlayerTelemetry = useMemo(() => {
     return players.find((p) => p.id === selectedPlayerId) || players[8] || players[0];
@@ -352,20 +356,35 @@ export const MatchCenterView: React.FC = () => {
                   <button
                     key={match.id}
                     onClick={() => setSelectedMatchId(match.id)}
-                    className={`px-4 py-2 rounded-lg text-xs font-mono transition-all cursor-pointer flex items-center gap-2.5 border ${
+                    className={`px-3.5 py-2 rounded-lg text-xs font-mono transition-all cursor-pointer flex items-center gap-2 border ${
                       isSelected
                         ? 'bg-[#B8FF01] text-[#050D08] border-[#B8FF01] font-semibold shadow-lg shadow-[#B8FF01]/10'
                         : 'bg-[#08140C]/90 text-slate-200 border-[#162B1E] hover:border-[#B8FF01]/50 backdrop-blur-md'
                     }`}
                   >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        isSelected ? 'bg-[#050D08]' : 'bg-[#B8FF01] animate-pulse'
-                      }`}
-                    />
+                    {match.homeLogo ? (
+                      <img
+                        src={match.homeLogo}
+                        alt={match.homeTeam}
+                        className="w-4 h-4 object-contain"
+                      />
+                    ) : (
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          isSelected ? 'bg-[#050D08]' : 'bg-[#B8FF01] animate-pulse'
+                        }`}
+                      />
+                    )}
                     <span>
-                      {match.homeTeam} vs {match.awayTeam}
+                      {match.homeShort} vs {match.awayShort}
                     </span>
+                    {match.awayLogo && (
+                      <img
+                        src={match.awayLogo}
+                        alt={match.awayTeam}
+                        className="w-4 h-4 object-contain"
+                      />
+                    )}
                     <span
                       className={`px-1.5 py-0.5 rounded text-[11px] ${
                         isSelected
@@ -373,14 +392,19 @@ export const MatchCenterView: React.FC = () => {
                           : 'bg-[#0B1A11] text-[#B8FF01]'
                       }`}
                     >
-                      {match.homeScore}–{match.awayScore} · {match.minute}&apos;
+                      {match.status === 'UPCOMING'
+                        ? match.kickoffLabel || 'TODAY'
+                        : `${match.homeScore}–${match.awayScore} · ${
+                            match.status === 'LIVE' ? `${match.minute}'` : match.status
+                          }`}
                     </span>
                   </button>
                 );
               })}
             </div>
 
-            {/* Clean Demo Buttons & Scout Lane 1 Status Triggers */}
+            {/* Clean Demo Buttons & Scout Lane 1 Status Triggers (Hidden in Fan-First UI) */}
+            {investorDemoMode && (
             <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={() => simulateLiveGoalOrShift('goal')}
@@ -423,6 +447,7 @@ export const MatchCenterView: React.FC = () => {
                 <span>Moneyline Shift</span>
               </button>
             </div>
+            )}
           </div>
 
           {/* Main Editorial Scoreboard & Plain-Language Win Likelihood */}
@@ -439,30 +464,50 @@ export const MatchCenterView: React.FC = () => {
                 <span className="text-slate-400">{activeMatch.stadium}</span>
               </div>
 
-              {/* Bold Scoreboard */}
-              <div className="flex flex-wrap items-baseline gap-4 sm:gap-7">
-                <div className="space-y-1">
-                  <span className="font-wide text-4xl sm:text-6xl font-extrabold tracking-wider text-white">
-                    {activeMatch.homeShort}
-                  </span>
-                  <p className="text-xs sm:text-sm text-slate-300 font-medium">
-                    {activeMatch.homeTeam}
-                  </p>
+              {/* Bold Scoreboard with Real Official Club Crests */}
+              <div className="flex flex-wrap items-center gap-4 sm:gap-7">
+                <div className="flex items-center gap-3">
+                  {activeMatch.homeLogo && (
+                    <img
+                      src={activeMatch.homeLogo}
+                      alt={activeMatch.homeTeam}
+                      className="w-12 h-12 sm:w-16 sm:h-16 object-contain drop-shadow-lg"
+                    />
+                  )}
+                  <div className="space-y-0.5">
+                    <span className="font-wide text-4xl sm:text-6xl font-extrabold tracking-wider text-white">
+                      {activeMatch.homeShort}
+                    </span>
+                    <p className="text-xs sm:text-sm text-slate-300 font-medium">
+                      {activeMatch.homeTeam}
+                    </p>
+                  </div>
                 </div>
 
                 <div className="px-5 py-2.5 rounded-xl bg-[#08140C]/90 border border-[#162B1E] backdrop-blur-md">
                   <span className="font-wide text-4xl sm:text-6xl font-extrabold tracking-wider text-[#B8FF01]">
-                    {activeMatch.homeScore} — {activeMatch.awayScore}
+                    {activeMatch.status === 'UPCOMING'
+                      ? activeMatch.kickoffLabel || 'VS'
+                      : `${activeMatch.homeScore} — ${activeMatch.awayScore}`}
                   </span>
                 </div>
 
-                <div className="space-y-1">
-                  <span className="font-wide text-4xl sm:text-6xl font-extrabold tracking-wider text-white">
-                    {activeMatch.awayShort}
-                  </span>
-                  <p className="text-xs sm:text-sm text-slate-300 font-medium">
-                    {activeMatch.awayTeam}
-                  </p>
+                <div className="flex items-center gap-3">
+                  <div className="space-y-0.5">
+                    <span className="font-wide text-4xl sm:text-6xl font-extrabold tracking-wider text-white">
+                      {activeMatch.awayShort}
+                    </span>
+                    <p className="text-xs sm:text-sm text-slate-300 font-medium">
+                      {activeMatch.awayTeam}
+                    </p>
+                  </div>
+                  {activeMatch.awayLogo && (
+                    <img
+                      src={activeMatch.awayLogo}
+                      alt={activeMatch.awayTeam}
+                      className="w-12 h-12 sm:w-16 sm:h-16 object-contain drop-shadow-lg"
+                    />
+                  )}
                 </div>
               </div>
 
@@ -494,8 +539,8 @@ export const MatchCenterView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Step 2: Provisional Opta Attribution Badge + 1-Click Explanation Popover */}
-              {isProvisionalAttribution && (
+              {/* Step 2: Provisional Opta Attribution Badge (Investor Demo Mode Only) */}
+              {investorDemoMode && isProvisionalAttribution && (
                 <div className="pt-2 space-y-2">
                   <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-[#FFB800]/15 border border-[#FFB800]/50 text-[#FFB800] text-xs font-mono">
                     <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -581,8 +626,15 @@ export const MatchCenterView: React.FC = () => {
       </section>
 
       {/* =====================================================================
-          STEP 2: TIERED B2B DATA ADAPTER & DUAL-LANE MULTIPLEXER INSPECTOR
+          UNIFIED LIVE MATCH COMPANION (ASK AI · SQUAD CHAT · LEAGUE STANDINGS)
       ===================================================================== */}
+      <MatchCompanionDrawer />
+
+      {/* =====================================================================
+          STEP 2: TIERED B2B DATA ADAPTER (Investor Demo Mode Only)
+      ===================================================================== */}
+      {investorDemoMode && (
+      <>
       <section className="border-b border-[#162B1E] py-8 px-6 bg-[#07110B]">
         <div className="max-w-7xl mx-auto space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -686,6 +738,8 @@ export const MatchCenterView: React.FC = () => {
           <NativeLockScreenSimulatorHUD />
         </div>
       </section>
+      </>
+      )}
 
       {/* =====================================================================
           REAL-TIME ESPN API & HISTORICAL ARCHIVE IMPORTER
@@ -763,65 +817,34 @@ export const MatchCenterView: React.FC = () => {
               </div>
             </div>
 
-            {/* Frictionless 1-Click D2C Match Pass Card (Step 7 RevenueCat StoreKit 2 / Play Billing) */}
-            <div className="rounded-xl bg-[#08140C] border border-[#162B1E] p-5 space-y-4">
+            {/* 100% Free Early-Access Public Beta Notice */}
+            <div className="rounded-xl bg-[#08140C] border border-[#162B1E] p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  {isPPVUnlocked ? (
-                    <Unlock className="w-4 h-4 text-[#B8FF01]" />
-                  ) : (
-                    <Lock className="w-4 h-4 text-[#B8FF01]" />
-                  )}
+                  <Unlock className="w-4 h-4 text-[#B8FF01]" />
                   <span className="font-display font-semibold text-sm text-white">
-                    {isFr ? 'Pass Match Direct D2C (RevenueCat)' : '1-Click D2C Match Pass (Consumable IAP)'}
+                    {isFr
+                      ? 'Bêta Publique 100% Gratuite'
+                      : '100% Free Early-Access Beta'}
                   </span>
                 </div>
-                <span className="font-mono text-xs text-[#B8FF01] tabular-nums">
-                  {isPPVUnlocked
-                    ? isFr
-                      ? 'DÉBLOQUÉ · 1080P60'
-                      : 'UNLOCKED · 1080P60'
-                    : `${activeMatch.ppvPrice} StoreKit 2 / Play Billing`}
+                <span className="font-mono text-xs text-[#B8FF01]">
+                  {isFr ? 'ACCÈS COMPLET' : 'ALL CLIPS UNLOCKED'}
                 </span>
               </div>
-
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                {isPPVUnlocked
-                  ? isFr
-                    ? 'Accès complet au flux direct 1080p60 sans latence et aux ralentis tactiques activé pour ce match.'
-                    : 'Full zero-latency 1080p60 broadcast and instant multi-angle tactical replays are active for this match.'
-                  : isFr
-                  ? 'Pas d’abonnement mensuel imposé. Débloquez uniquement ce match en un clic via StoreKit 2 / Google Play Billing (Reconnaissance serveur 3 jours).'
-                  : 'No forced monthly bundle. Unlock just this match in one click via StoreKit 2 / Google Play Billing (with 3-day server webhook acknowledgment).'}
+                {isFr
+                  ? 'Tous les résumés vidéo, formats verticaux 9:16 et analyses tactiques sont ouverts gratuitement à tous les supporters.'
+                  : 'All highlight clips, 9:16 mobile Story formats, and live tactical analytics are unlocked free for every supporter.'}
               </p>
-
-              {isPPVUnlocked ? (
-                <div className="flex items-center gap-2 text-xs font-mono text-[#B8FF01] bg-[#0B1A11] border border-[#162B1E] rounded-lg px-3.5 py-2.5">
-                  <Check className="w-4 h-4" />
-                  <span>
-                    {isFr
-                      ? 'Flux direct actif — bon match !'
-                      : 'Live stream unlocked — enjoy the match!'}
-                  </span>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <button
-                    onClick={() => unlockPPVMatch(activeMatch.id, false)}
-                    className="flex-1 py-2.5 px-4 rounded-lg bg-[#B8FF01] hover:bg-[#c8ff38] text-[#050D08] font-semibold text-xs transition-all cursor-pointer text-center"
-                  >
-                    {isFr
-                      ? `Débloquer (${activeMatch.ppvPrice} IAP)`
-                      : `1-Click Unlock (${activeMatch.ppvPrice} IAP)`}
-                  </button>
-                  <button
-                    onClick={() => setIsPaywallOpen(true)}
-                    className="py-2.5 px-4 rounded-lg bg-[#0B1A11] hover:bg-[#12281B] text-[#00D4FF] border border-[#00D4FF]/40 font-mono text-xs transition-all cursor-pointer"
-                  >
-                    RevenueCat Paywall
-                  </button>
-                </div>
-              )}
+              <button
+                onClick={() => setIsPaywallOpen(true)}
+                className="text-xs font-semibold text-[#B8FF01] hover:underline cursor-pointer"
+              >
+                {isFr
+                  ? 'Rejoindre la liste d’attente Scorecer Pro →'
+                  : 'Join the Scorecer Pro Founding Member Waitlist →'}
+              </button>
             </div>
           </div>
 
@@ -940,8 +963,15 @@ export const MatchCenterView: React.FC = () => {
         <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
           {/* Left 5 Columns: Editorial Explanation + 3 View Buttons + Selected Player & Rating Delta Ledger Drawer */}
           <div className="lg:col-span-5 space-y-6">
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#B8FF01]">
-              {isFr ? '02 · TERRAIN INTERACTIF 60FPS' : '02 · 3-LAYER HARDWARE-ACCELERATED PITCH'}
+            <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#B8FF01] flex items-center gap-2">
+              <span>
+                {isFr ? '02 · TERRAIN INTERACTIF · 22 JOUEURS' : '02 · INTERACTIVE TACTICAL PITCH · 22 PLAYERS'}
+              </span>
+              {isLoadingLineup && (
+                <span className="text-[11px] text-[#00F59B] animate-pulse">
+                  ({isFr ? 'Synchronisation compositions...' : 'Syncing real XI...'})
+                </span>
+              )}
             </p>
 
             <h2 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight leading-tight">

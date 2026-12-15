@@ -151,6 +151,8 @@ export const ScorecerAIHubView: React.FC = () => {
   const {
     uiLanguage,
     activeMatch,
+    matchEvents,
+    players,
     aiChatMessages,
     sendAIChatMessage,
     aiHighlights,
@@ -161,6 +163,7 @@ export const ScorecerAIHubView: React.FC = () => {
     liveRagSnapshot,
     isAiStreaming,
     pureTacticalMode,
+    investorDemoMode,
   } = useScorecer();
 
   const isFr = uiLanguage === 'fr';
@@ -190,7 +193,99 @@ export const ScorecerAIHubView: React.FC = () => {
     'vertical'
   );
   const [selectedClipIdx, setSelectedClipIdx] = useState<number>(0);
-  const [showCvOverlay, setShowCvOverlay] = useState<boolean>(true);
+  const [showCvOverlay, setShowCvOverlay] = useState<boolean>(false);
+
+  const standoutPlayer =
+    [...players].sort((a, b) => b.rating - a.rating)[0]?.name ||
+    activeMatch.homeTeam;
+  const latestEventTitle =
+    matchEvents[0]?.title ||
+    `${activeMatch.homeTeam} ${activeMatch.homeScore}-${activeMatch.awayScore} ${activeMatch.awayTeam}`;
+  const minTag = `${String(activeMatch.minute || 45).padStart(2, '0')}'`;
+
+  // Dynamically generate match-specific commentary scripts from the active ESPN / Historical match
+  const buildDynamicPack = (code: CommentaryLanguage) => {
+    const base = VOICE_SCRIPTS[code] || VOICE_SCRIPTS.en;
+    const h = activeMatch.homeTeam;
+    const a = activeMatch.awayTeam;
+    const hs = activeMatch.homeScore;
+    const as = activeMatch.awayScore;
+    const hxg = activeMatch.homeXG.toFixed(2);
+    const axg = activeMatch.awayXG.toFixed(2);
+    const hp = activeMatch.homePossession;
+    const ap = activeMatch.awayPossession;
+
+    if (code === 'fr') {
+      return {
+        ...base,
+        tactical: [
+          `${minTag}  ${h} (${activeMatch.homeFormation}) affiche ${hp}% de possession et ${hxg} xG face au ${activeMatch.awayFormation} de ${a} (${axg} xG). ${standoutPlayer} dicte le tempo entre les lignes.`,
+          `${minTag}  Fait marquant à ${activeMatch.stadium} : ${latestEventTitle}. La probabilité de victoire est désormais de ${activeMatch.winProbability.home}% pour ${h}.`,
+        ],
+        passionate: [
+          `${minTag}  QUELLE AMBIANCE À ${activeMatch.stadium.toUpperCase()} ! ${h} ${hs}, ${a} ${as} — ${standoutPlayer} enflamme complètement la rencontre sous les projecteurs !`,
+          `${minTag}  Chaque duel compte maintenant ! ${latestEventTitle} — tout le stade retient son souffle !`,
+        ],
+        neutral: [
+          `${minTag}  Point sur le score à ${activeMatch.stadium} : ${h} ${hs}, ${a} ${as}. Possession de ${hp}% contre ${ap}%.`,
+          `${minTag}  Dernière action notable : ${latestEventTitle}, avec ${standoutPlayer} très actif au cœur du jeu.`,
+        ],
+      };
+    }
+
+    if (code === 'es') {
+      return {
+        ...base,
+        tactical: [
+          `${minTag}  ${h} (${activeMatch.homeFormation}) registra ${hp}% de posesión y ${hxg} xG frente a los ${axg} xG de ${a}. ${standoutPlayer} lidera la progresión ofensiva.`,
+          `${minTag}  Momento clave en ${activeMatch.stadium}: ${latestEventTitle}.`,
+        ],
+        passionate: [
+          `${minTag}  ¡VIBRA ${activeMatch.stadium.toUpperCase()}! ${h} ${hs} - ${as} ${a}, con un partido espectacular de ${standoutPlayer}!`,
+          `${minTag}  ¡Qué intensidad en cada balón dividido! ${latestEventTitle}!`,
+        ],
+        neutral: [
+          `${minTag}  Marcador en vivo: ${h} ${hs}, ${a} ${as}, con ${hp}% de posesión local.`,
+          `${minTag}  Última acción destacada: ${latestEventTitle}.`,
+        ],
+      };
+    }
+
+    if (code === 'en') {
+      return {
+        ...base,
+        tactical: [
+          `${minTag}  ${h} (${activeMatch.homeFormation}) hold ${hp}% possession and ${hxg} xG against ${a}'s ${activeMatch.awayFormation} (${axg} xG), with ${standoutPlayer} driving progression into the final third.`,
+          `${minTag}  Key match beat at ${activeMatch.stadium}: ${latestEventTitle}. Live win likelihood sits at ${activeMatch.winProbability.home}% ${activeMatch.homeShort} versus ${activeMatch.winProbability.away}% ${activeMatch.awayShort}.`,
+        ],
+        passionate: [
+          `${minTag}  LISTEN TO THE ROAR AT ${activeMatch.stadium.toUpperCase()}! ${h} ${hs}, ${a} ${as} — ${standoutPlayer} is putting on an absolute clinic under the floodlights!`,
+          `${minTag}  Every tackle is electric right now! ${latestEventTitle} — you cannot take your eyes off this game!`,
+        ],
+        neutral: [
+          `${minTag}  Live update from ${activeMatch.stadium}: ${h} ${hs}, ${a} ${as}, with possession split ${hp}% to ${ap}%.`,
+          `${minTag}  Latest action on the pitch: ${latestEventTitle}, as ${standoutPlayer} continues an influential performance.`,
+        ],
+      };
+    }
+
+    // Other languages prepend live scoreline + use localized templates
+    return {
+      ...base,
+      tactical: [
+        `${minTag}  [${h} ${hs}–${as} ${a} · ${hxg} vs ${axg} xG] ${base.tactical[0].slice(4)}`,
+        base.tactical[1],
+      ],
+      passionate: [
+        `${minTag}  [${h} ${hs}–${as} ${a} · ${standoutPlayer}] ${base.passionate[0].slice(4)}`,
+        base.passionate[1],
+      ],
+      neutral: [
+        `${minTag}  [${h} ${hs}–${as} ${a}] ${base.neutral[0].slice(4)}`,
+        base.neutral[1],
+      ],
+    };
+  };
 
   // Animate Cartesia Sonic-3.6 word_timestamps read-along highlight in Electric Cyan (#00D4FF)
   useEffect(() => {
@@ -239,12 +334,29 @@ export const ScorecerAIHubView: React.FC = () => {
       return;
     }
     window.speechSynthesis.cancel();
-    const pack = VOICE_SCRIPTS[voiceLang] || VOICE_SCRIPTS.en;
+    const pack = buildDynamicPack(voiceLang);
     const textToSpeak = pack[persona].join(' ').replace(/\d+'/g, '');
     const utterance = new SpeechSynthesisUtterance(textToSpeak);
     utterance.lang = pack.langCode;
-    utterance.rate = persona === 'passionate' ? 1.12 : 1.0;
-    utterance.pitch = persona === 'passionate' ? 1.15 : 0.98;
+    // Pick highest-quality natural voice matching requested language if available
+    const voices = window.speechSynthesis.getVoices();
+    const preferredVoice =
+      voices.find(
+        (v) =>
+          v.lang.toLowerCase().startsWith(voiceLang.toLowerCase()) &&
+          (v.name.includes('Natural') ||
+            v.name.includes('Premium') ||
+            v.name.includes('Enhanced') ||
+            v.name.includes('Google'))
+      ) ||
+      voices.find((v) =>
+        v.lang.toLowerCase().startsWith(voiceLang.toLowerCase())
+      );
+    if (preferredVoice) {
+      utterance.voice = preferredVoice;
+    }
+    utterance.rate = persona === 'passionate' ? 1.08 : 1.0;
+    utterance.pitch = persona === 'passionate' ? 1.1 : 1.0;
     utterance.onend = () => setIsSpeaking(false);
     utterance.onerror = () => setIsSpeaking(false);
     setIsSpeaking(true);
@@ -258,7 +370,7 @@ export const ScorecerAIHubView: React.FC = () => {
     '/images/hero-goalnet.jpg',
   ];
 
-  const currentScriptPack = VOICE_SCRIPTS[voiceLang] || VOICE_SCRIPTS.en;
+  const currentScriptPack = buildDynamicPack(voiceLang);
   const isEnglishSelected = voiceLang === 'en';
 
   return (
@@ -344,14 +456,14 @@ export const ScorecerAIHubView: React.FC = () => {
               </p>
               {(isFr
                 ? [
-                    'Pourquoi Arsenal a-t-il reculé entre la 70e et la 75e minute ?',
-                    'Comment Saka et Odegaard créent-ils le décalage à droite ?',
-                    'Quel est l’impact du passage en 4-2-4 du Real Madrid ?',
+                    `Quelle est la clé tactique du match ${activeMatch.homeTeam} vs ${activeMatch.awayTeam} ?`,
+                    `Comment ${standoutPlayer} crée-t-il des différences sur le terrain ?`,
+                    `Analyse le duel des xG (${activeMatch.homeXG.toFixed(2)} vs ${activeMatch.awayXG.toFixed(2)}) et la possession.`,
                   ]
                 : [
-                    'Why did the home team lose momentum between 70’ and 75’?',
-                    'How are Saka and Odegaard creating the overload on the right?',
-                    'What changed after Real Madrid switched to a 4-2-4?',
+                    `What is the tactical story of ${activeMatch.homeTeam} vs ${activeMatch.awayTeam} right now?`,
+                    `How is ${standoutPlayer} influencing the game in the final third?`,
+                    `Explain the ${activeMatch.homeXG.toFixed(2)} vs ${activeMatch.awayXG.toFixed(2)} xG split and momentum.`,
                   ]
               ).map((qText) => (
                 <button
@@ -365,32 +477,36 @@ export const ScorecerAIHubView: React.FC = () => {
               ))}
             </div>
 
-            {/* Optional Gemini API Key Toggle */}
+            {/* Cloud Edge AI Status Badge (No User API Key Required!) */}
             <div className="pt-2">
-              <button
-                onClick={() => setShowApiKeyBox(!showApiKeyBox)}
-                className="inline-flex items-center gap-2 text-xs font-mono text-slate-400 hover:text-[#B8FF01] cursor-pointer"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#08140C] border border-[#1E3B29] text-xs font-mono text-[#00F59B]">
+                <span className="w-2 h-2 rounded-full bg-[#00F59B] animate-pulse" />
                 <span>
                   {isFr
-                    ? 'Clé API Gemini en direct (optionnel)'
-                    : 'Connect live Gemini API key (optional)'}
+                    ? 'Scorecer Cloud IA Actif (Supabase Edge Function)'
+                    : 'Scorecer Cloud AI Active (Supabase Edge Function)'}
                 </span>
-              </button>
-              {showApiKeyBox && (
-                <div className="mt-2.5 p-3 rounded-lg bg-[#08140C] border border-[#162B1E]">
-                  <input
-                    type="password"
-                    value={geminiKey}
-                    onChange={(e) => setGeminiKey(e.target.value)}
-                    placeholder={
-                      isFr
-                        ? 'Collez votre clé Gemini API (sinon le moteur live intégré répond)...'
-                        : 'Paste Gemini API key (falls back to built-in match engine)...'
-                    }
-                    className="w-full bg-[#050D08] border border-[#1A3324] rounded px-3 py-2 text-xs text-white outline-none"
-                  />
+              </div>
+              {investorDemoMode && (
+                <div className="mt-2">
+                  <button
+                    onClick={() => setShowApiKeyBox(!showApiKeyBox)}
+                    className="inline-flex items-center gap-2 text-xs font-mono text-slate-400 hover:text-[#B8FF01] cursor-pointer"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>Developer Override Key</span>
+                  </button>
+                  {showApiKeyBox && (
+                    <div className="mt-2 p-3 rounded-lg bg-[#08140C] border border-[#162B1E]">
+                      <input
+                        type="password"
+                        value={geminiKey}
+                        onChange={(e) => setGeminiKey(e.target.value)}
+                        placeholder="Optional local Gemini API key override..."
+                        className="w-full bg-[#050D08] border border-[#1A3324] rounded px-3 py-2 text-xs text-white outline-none"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -622,7 +738,8 @@ export const ScorecerAIHubView: React.FC = () => {
         <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
           {/* Left Interactive Cartesia Sonic-3.6 Studio Card (7 cols) */}
           <div className="lg:col-span-7 rounded-xl bg-[#08140C] border border-[#162B1E] overflow-hidden">
-            {/* Cartesia Sonic-3.6 WebSocket Telemetry Bar */}
+            {/* Cartesia Sonic-3.6 WebSocket Telemetry Bar (Investor Demo Mode Only) */}
+            {investorDemoMode && (
             <div className="px-6 py-3 bg-[#050D08] border-b border-[#162B1E] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
               <div className="flex items-center gap-2 text-[#00D4FF]">
                 <Radio className="w-3.5 h-3.5 animate-pulse" />
@@ -639,6 +756,7 @@ export const ScorecerAIHubView: React.FC = () => {
                 context_id: <span className="text-white font-mono">{dynamicContextId}</span> • word_timestamps: true
               </div>
             </div>
+            )}
 
             {/* Persona Switcher Tabs */}
             <div className="grid grid-cols-3 border-b border-[#162B1E] text-xs font-mono uppercase tracking-wider">
@@ -706,16 +824,17 @@ export const ScorecerAIHubView: React.FC = () => {
                   <span>
                     {isSpeaking
                       ? isFr
-                        ? 'Arrêter Sonic-3.6'
-                        : 'Stop Sonic-3.6 Stream'
+                        ? 'Arrêter le commentaire'
+                        : 'Stop Live Commentary'
                       : isFr
-                      ? 'Écouter Cartesia Sonic-3.6'
-                      : 'Stream Cartesia Sonic-3.6'}
+                      ? 'Écouter le commentaire du match'
+                      : 'Listen to Live Match Commentary'}
                   </span>
                 </button>
               </div>
 
-              {/* Step 5: 6-Language Localization Rule Status Banner */}
+              {/* Step 5: 6-Language Localization Rule Status Banner (Investor Mode Only) */}
+              {investorDemoMode && (
               <div
                 className={`p-3 rounded-xl border text-xs font-mono flex flex-wrap items-center justify-between gap-2 ${
                   isEnglishSelected
@@ -729,6 +848,7 @@ export const ScorecerAIHubView: React.FC = () => {
                     : `🛡️ Non-EN Localization Safeguard (${voiceLang.toUpperCase()}): Experimental English-Only Emotion Flags Auto-Disabled — Using Native Acoustic Conditioning + SSML <speed> & <volume>`}
                 </div>
               </div>
+              )}
 
               {/* Commentary Lines with Electric Cyan (#00D4FF) word_timestamps Read-Along */}
               <div className="space-y-4 pt-1">
@@ -774,7 +894,8 @@ export const ScorecerAIHubView: React.FC = () => {
                 })}
               </div>
 
-              {/* Step 5: Custom Phonetic Pronunciation Dictionary (pronunciation_dict_id) */}
+              {/* Step 5: Custom Phonetic Pronunciation Dictionary (Investor Mode Only) */}
+              {investorDemoMode && (
               <div className="rounded-xl bg-[#050D08] border border-[#1E3B29] p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-xs font-mono font-bold text-[#B8FF01]">
@@ -809,6 +930,7 @@ export const ScorecerAIHubView: React.FC = () => {
                   </div>
                 )}
               </div>
+              )}
             </div>
           </div>
 
@@ -856,7 +978,8 @@ export const ScorecerAIHubView: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-3 self-start">
-              {/* Toggle CV Smart-Crop Vision Overlay */}
+              {/* Toggle CV Smart-Crop Vision Overlay (Investor Demo Mode Only) */}
+              {investorDemoMode && (
               <button
                 onClick={() => setShowCvOverlay(!showCvOverlay)}
                 className={`px-3.5 py-2 rounded-lg border text-xs font-mono font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
@@ -870,6 +993,7 @@ export const ScorecerAIHubView: React.FC = () => {
                   {showCvOverlay ? 'CV Smart-Crop Overlay: ON' : 'CV Smart-Crop Overlay: OFF'}
                 </span>
               </button>
+              )}
 
               {/* Aspect Ratio Switcher: 9:16 Vertical / 1:1 Square / 16:9 Broadcast */}
               <div className="inline-flex rounded-lg bg-[#08140C] border border-[#162B1E] p-1 text-xs font-mono">

@@ -4,6 +4,7 @@ export interface DeepLinkState {
   tab?: ActiveTab;
   match?: string;
   squad?: string;
+  joinSquad?: string;
   lang?: UILanguage;
   section?: string;
 }
@@ -27,6 +28,7 @@ export function parseInitialDeepLink(): DeepLinkState {
     const rawTab = params.get('tab') as ActiveTab | null;
     const rawMatch = params.get('match');
     const rawSquad = params.get('squad');
+    const rawJoinSquad = params.get('joinSquad');
     const rawLang = params.get('lang');
     const hashSection = window.location.hash
       ? window.location.hash.replace(/^#/, '')
@@ -41,6 +43,12 @@ export function parseInitialDeepLink(): DeepLinkState {
     }
     if (rawSquad && rawSquad.trim()) {
       result.squad = rawSquad.trim();
+    }
+    if (rawJoinSquad && rawJoinSquad.trim()) {
+      result.joinSquad = rawJoinSquad.trim().toUpperCase();
+      if (!result.tab) {
+        result.tab = 'social-squads';
+      }
     }
     if (rawLang === 'en' || rawLang === 'fr') {
       result.lang = rawLang;
@@ -107,6 +115,7 @@ export function buildShareableDeepLink(state: DeepLinkState): string {
     if (state.tab) url.searchParams.set('tab', state.tab);
     if (state.match) url.searchParams.set('match', state.match);
     if (state.squad) url.searchParams.set('squad', state.squad);
+    if (state.joinSquad) url.searchParams.set('joinSquad', state.joinSquad);
     if (state.lang) url.searchParams.set('lang', state.lang);
     if (state.section) url.hash = state.section;
     return url.toString();
