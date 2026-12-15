@@ -10,6 +10,7 @@
     "test": "INLINE_PREVIEW=1 /usr/local/bin/node ./node_modules/vite/bin/vite.js build --ssr src/test-runner.ts --outDir dist-test && /usr/local/bin/node dist-test/test-runner.js && rm -rf dist-test"
   },
   "dependencies": {
+    "@supabase/supabase-js": "2.120.1",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

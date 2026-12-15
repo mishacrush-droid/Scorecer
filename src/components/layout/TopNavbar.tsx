@@ -1,9 +1,18 @@
 import React from 'react';
-import { Shield, Share2, Download, Cloud, Crosshair, ShieldCheck } from 'lucide-react';
+import {
+  Shield,
+  Share2,
+  Download,
+  Cloud,
+  Crosshair,
+  ShieldCheck,
+  Lock,
+} from 'lucide-react';
 import { useScorecer } from '../../context/ScorecerContext';
 import { ActiveTab } from '../../types/scorecer';
 import { ScorecerLogo } from '../common/ScorecerLogo';
 import { SpoilerDelayOption } from '../../services/pwaSpoilerShieldService';
+import { isProtectedTab } from '../../services/authService';
 
 export const TopNavbar: React.FC = () => {
   const {
@@ -12,6 +21,7 @@ export const TopNavbar: React.FC = () => {
     uiLanguage,
     setUiLanguage,
     user,
+    isAuthenticated,
     openAuthModal,
     cloudTelemetry,
     spoilerDelaySeconds,
@@ -53,6 +63,7 @@ export const TopNavbar: React.FC = () => {
         <nav className="hidden md:flex items-center gap-7">
           {navItems.map((item) => {
             const isActive = activeTab === item.id;
+            const locked = !isAuthenticated && isProtectedTab(item.id);
             return (
               <button
                 key={item.id}
@@ -60,11 +71,14 @@ export const TopNavbar: React.FC = () => {
                   setActiveTab(item.id);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`text-sm font-medium transition-colors cursor-pointer relative py-1 ${
+                className={`text-sm font-medium transition-colors cursor-pointer relative py-1 inline-flex items-center gap-1.5 ${
                   isActive ? 'text-white' : 'text-slate-300/80 hover:text-white'
                 }`}
               >
-                {item.label}
+                <span>{item.label}</span>
+                {locked && (
+                  <Lock className="w-3 h-3 text-slate-400/80 shrink-0" />
+                )}
                 {isActive && (
                   <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#B8FF01] rounded-full" />
                 )}
@@ -232,17 +246,19 @@ export const TopNavbar: React.FC = () => {
       <div className="flex md:hidden items-center gap-2 px-4 py-2 overflow-x-auto border-t border-[#162B1E] bg-[#07110B]">
         {navItems.map((item) => {
           const isActive = activeTab === item.id;
+          const locked = !isAuthenticated && isProtectedTab(item.id);
           return (
             <button
               key={item.id}
               onClick={() => setActiveTab(item.id)}
-              className={`px-3 py-1 rounded-md text-xs font-medium shrink-0 cursor-pointer ${
+              className={`px-3 py-1 rounded-md text-xs font-medium shrink-0 cursor-pointer inline-flex items-center gap-1 ${
                 isActive
                   ? 'bg-[#B8FF01] text-[#050D08] font-semibold'
                   : 'text-slate-300 bg-[#0B1A11]'
               }`}
             >
-              {item.label}
+              <span>{item.label}</span>
+              {locked && <Lock className="w-2.5 h-2.5 opacity-75" />}
             </button>
           );
         })}

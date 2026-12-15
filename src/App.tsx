@@ -3,6 +3,7 @@ import { ScorecerProvider, useScorecer } from './context/ScorecerContext';
 import { TopNavbar } from './components/layout/TopNavbar';
 import { LandingVisionView } from './components/promo/LandingVisionView';
 import { RegistrationModal } from './components/auth/RegistrationModal';
+import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { StoreReadinessModal } from './components/compliance/StoreReadinessModal';
 import { ScorecerLogo } from './components/common/ScorecerLogo';
 import { CheckCircle2, ShieldCheck } from 'lucide-react';
@@ -74,9 +75,21 @@ const ScorecerMainShell: React.FC = () => {
         <Suspense fallback={<RouteLoadingFallback isFr={isFr} />}>
           {activeTab === 'vision' && <LandingVisionView />}
           {activeTab === 'match-center' && <MatchCenterView />}
-          {activeTab === 'ai-hub' && <ScorecerAIHubView />}
-          {activeTab === 'social-squads' && <SquadsAndSocialView />}
-          {activeTab === 'o2o-local' && <O2OLocalNetworkView />}
+          {activeTab === 'ai-hub' && (
+            <ProtectedRoute routeTab="ai-hub">
+              <ScorecerAIHubView />
+            </ProtectedRoute>
+          )}
+          {activeTab === 'social-squads' && (
+            <ProtectedRoute routeTab="social-squads">
+              <SquadsAndSocialView />
+            </ProtectedRoute>
+          )}
+          {activeTab === 'o2o-local' && (
+            <ProtectedRoute routeTab="o2o-local">
+              <O2OLocalNetworkView />
+            </ProtectedRoute>
+          )}
           {activeTab === 'discover' && <DiscoverHubView />}
         </Suspense>
       </main>

@@ -54,9 +54,13 @@ export const RegistrationModal: React.FC = () => {
     openAuthModal,
     uiLanguage,
     user,
+    isAuthenticated,
+    isPasswordRecoveryMode,
+    setIsPasswordRecoveryMode,
     sessionToken,
     registerUser,
     signInUser,
+    resendConfirmationEmail,
     signInWithOAuth,
     resetUserPassword,
     signOutUser,
@@ -70,12 +74,16 @@ export const RegistrationModal: React.FC = () => {
 
   const [mode, setMode] = useState<AuthModalMode>(authModalMode);
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [needsEmailConfirmFor, setNeedsEmailConfirmFor] = useState<string | null>(
+    null
+  );
 
   // Sign-Up State
-  const [username, setUsername] = useState<string>('Alex Mercer');
-  const [handle, setHandle] = useState<string>('@tactical_alex');
-  const [email, setEmail] = useState<string>('alex@scorecer.ai');
-  const [password, setPassword] = useState<string>('Scorecer2026!');
+  const [username, setUsername] = useState<string>('');
+  const [handle, setHandle] = useState<string>('');
+  const [email, setEmail] = useState<string>('');
+  const [password, setPassword] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authInfo, setAuthInfo] = useState<string | null>(null);
@@ -101,8 +109,8 @@ export const RegistrationModal: React.FC = () => {
   const [gdprGeo, setGdprGeo] = useState<boolean>(user.gdprGeoOptIn);
 
   // Sign-In & Password Reset State
-  const [signInEmail, setSignInEmail] = useState<string>('alex@scorecer.ai');
-  const [signInPassword, setSignInPassword] = useState<string>('Scorecer2026!');
+  const [signInEmail, setSignInEmail] = useState<string>('');
+  const [signInPassword, setSignInPassword] = useState<string>('');
   const [rememberMe, setRememberMe] = useState<boolean>(true);
   const [showResetFlow, setShowResetFlow] = useState<boolean>(false);
   const [newResetPassword, setNewResetPassword] = useState<string>('');
@@ -112,8 +120,9 @@ export const RegistrationModal: React.FC = () => {
     setStep(1);
     setAuthError(null);
     setAuthInfo(null);
-    setShowResetFlow(false);
-  }, [authModalMode, isAuthModalOpen]);
+    setNeedsEmailConfirmFor(null);
+    setShowResetFlow(isPasswordRecoveryMode);
+  }, [authModalMode, isAuthModalOpen, isPasswordRecoveryMode]);
 
   if (!isAuthModalOpen) return null;
 
@@ -157,24 +166,52 @@ export const RegistrationModal: React.FC = () => {
   const handleFinishSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
-    const res = await registerUser({
-      username: username.trim() || 'Football Fan',
-      handle: handle.startsWith('@') ? handle.trim() : `@${handle.trim()}`,
-      email: email.trim(),
-      password,
-      favoriteClubs: selectedClubs.length ? selectedClubs : ['Arsenal'],
-      favoriteLeagues: selectedLeagues.length
-        ? selectedLeagues
-        : ['UEFA Champions League'],
-      nationalSquad,
-      defaultPersona: persona,
-      defaultLanguage: commLang,
-      gdprZeroPartyOptIn: gdprZeroParty,
-      gdprGeoOptIn: gdprGeo,
-    });
-    if (!res.ok && res.error) {
-      setAuthError(res.error);
-      setStep(1);
+    setAuthInfo(null);
+    setIsSubmitting(true);
+    try {
+      const cleanHandle = handle.trim()
+        ? handle.startsWith('@')
+          ? handle.trim()
+          : `@${handle.trim()}`
+        : `@${(username.trim() || email.split('@')[0] || 'supporter')
+            .toLowerCase()
+            .replace(/[^a-z0-9_]/g, '_')}`;
+
+      const res = await registerUser({
+        username: username.trim() || email.split('@')[0] || 'Football Fan',
+        handle: cleanHandle,
+        email: email.trim(),
+        password,
+        favoriteClubs: selectedClubs.length ? selectedClubs : ['Arsenal'],
+        favoriteLeagues: selectedLeagues.length
+          ? selectedLeagues
+          : ['UEFA Champions League'],
+        nationalSquad,
+        defaultPersona: persona,
+        defaultLanguage: commLang,
+        gdprZeroPartyOptIn: gdprZeroParty,
+        gdprGeoOptIn: gdprGeo,
+      });
+
+      if (!res.ok && res.error) {
+        setAuthError(res.error);
+        setStep(1);
+        return;
+      }
+
+      if (res.requiresEmailConfirmation) {
+        setSignInEmail(email.trim());
+        setNeedsEmailConfirmFor(email.trim());
+        setMode('signin');
+        setAuthInfo(
+          res.info ||
+            (isFr
+              ? 'Vérifiez votre boîte mail pour confirmer votre compte Supabase.'
+              : 'Check your email inbox to confirm your Supabase account.')
+        );
+      }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -182,22 +219,60 @@ export const RegistrationModal: React.FC = () => {
     e.preventDefault();
     setAuthError(null);
     setAuthInfo(null);
-    const res = await signInUser(signInEmail, signInPassword, rememberMe);
-    if (!res.ok && res.error) {
-      setAuthError(res.error);
+    setNeedsEmailConfirmFor(null);
+    setIsSubmitting(true);
+    try {
+      const res = await signInUser(signInEmail, signInPassword, rememberMe);
+      if (!res.ok && res.error) {
+        setAuthError(res.error);
+        if (res.isEmailUnconfirmed) {
+          setNeedsEmailConfirmFor(signInEmail.trim());
+        }
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    const targetEmail = needsEmailConfirmFor || signInEmail || email;
+    if (!targetEmail.trim()) return;
+    setIsSubmitting(true);
+    try {
+      const res = await resendConfirmationEmail(targetEmail.trim());
+      if (res.ok) {
+        setAuthError(null);
+        setAuthInfo(res.message);
+      } else {
+        setAuthError(res.message);
+      }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handlePasswordReset = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
-    const res = await resetUserPassword(signInEmail, newResetPassword);
-    if (!res.ok) {
-      setAuthError(res.message);
-    } else {
-      setAuthInfo(res.message);
-      setSignInPassword(newResetPassword);
-      setShowResetFlow(false);
+    setAuthInfo(null);
+    setIsSubmitting(true);
+    try {
+      const res = await resetUserPassword(
+        signInEmail,
+        isPasswordRecoveryMode ? newResetPassword : ''
+      );
+      if (!res.ok) {
+        setAuthError(res.message);
+      } else {
+        setAuthInfo(res.message);
+        if (isPasswordRecoveryMode) {
+          setIsPasswordRecoveryMode(false);
+          setNewResetPassword('');
+        }
+        setShowResetFlow(false);
+      }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -219,14 +294,14 @@ export const RegistrationModal: React.FC = () => {
               <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#B8FF01]">
                 {mode === 'signin'
                   ? isFr
-                    ? 'CONNEXION SÉCURISÉE SHA-256'
-                    : 'SHA-256 SECURE SIGN IN'
+                    ? 'CONNEXION SUPABASE AUTH'
+                    : 'SUPABASE AUTH SIGN IN'
                   : mode === 'profile'
                   ? isFr
                     ? 'VOTRE PROFIL SUPPORTER'
                     : 'YOUR FAN PROFILE'
                   : isFr
-                  ? 'CRÉER VOTRE COMPTE CHIFFRÉ'
+                  ? 'CRÉER VOTRE COMPTE SUPABASE'
                   : 'GET STARTED WITH SCORECER'}
               </p>
             </div>
@@ -294,20 +369,44 @@ export const RegistrationModal: React.FC = () => {
               </h3>
               <p className="text-sm text-slate-400">
                 {isFr
-                  ? 'Authentification chiffrée Web Crypto. Retrouvez vos clubs, vos Squads et votre solde FanScore.'
-                  : 'Web Crypto authenticated session. Access your clubs, Squad threads, and FanScore wallet.'}
+                  ? 'Session sécurisée Supabase Auth + Postgres RLS. Retrouvez vos clubs, vos Squads et vos défis FanScore sur tous vos appareils.'
+                  : 'Supabase Auth + Postgres RLS session. Sync your clubs, Squad rooms, and FanScore rewards across every device.'}
               </p>
             </div>
 
             {authError && (
-              <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/40 text-xs text-rose-300">
-                {authError}
+              <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/40 text-xs text-rose-300 space-y-2">
+                <div>{authError}</div>
+                {needsEmailConfirmFor && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={handleResendVerification}
+                    className="px-3 py-1.5 rounded-md bg-[#08140C] hover:bg-[#112619] border border-[#B8FF01]/50 text-[#B8FF01] font-mono text-[11px] cursor-pointer"
+                  >
+                    {isFr
+                      ? 'Renvoyer l’e-mail de confirmation'
+                      : 'Resend verification email'}
+                  </button>
+                )}
               </div>
             )}
 
             {authInfo && (
-              <div className="p-3 rounded-lg bg-[#B8FF01]/10 border border-[#B8FF01]/40 text-xs text-[#B8FF01]">
-                {authInfo}
+              <div className="p-3 rounded-lg bg-[#B8FF01]/10 border border-[#B8FF01]/40 text-xs text-[#B8FF01] space-y-2">
+                <div>{authInfo}</div>
+                {needsEmailConfirmFor && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={handleResendVerification}
+                    className="px-3 py-1.5 rounded-md bg-[#08140C] hover:bg-[#112619] border border-[#B8FF01]/50 text-[#B8FF01] font-mono text-[11px] cursor-pointer"
+                  >
+                    {isFr
+                      ? 'Renvoyer l’e-mail de confirmation'
+                      : 'Resend verification email'}
+                  </button>
+                )}
               </div>
             )}
 
@@ -399,85 +498,114 @@ export const RegistrationModal: React.FC = () => {
                       {isFr ? 'Rester connecté (30 jours)' : 'Remember session (30 days)'}
                     </span>
                   </label>
-                  <span className="font-mono text-[11px] text-slate-500">
-                    Demo: alex@scorecer.ai
-                  </span>
-                </div>
-
-                <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setMode('signup')}
-                    className="text-xs text-slate-400 hover:text-[#B8FF01] cursor-pointer"
-                  >
-                    {isFr
-                      ? 'Pas encore de compte ? Créer un compte →'
-                      : "Don't have an account yet? Get started →"}
-                  </button>
-
-                  <button
-                    type="submit"
-                    className="w-full sm:w-auto px-6 py-3 rounded-lg bg-[#B8FF01] hover:bg-[#c8ff38] text-[#050D08] font-semibold text-sm transition-all cursor-pointer inline-flex items-center justify-center gap-2"
-                  >
-                    <Lock className="w-4 h-4" />
-                    <span>{isFr ? 'Se connecter' : 'Sign in'}</span>
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <form onSubmit={handlePasswordReset} className="space-y-4">
-                <div className="p-3.5 rounded-lg bg-[#08140C] border border-[#162B1E] space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-mono text-[#B8FF01]">
-                    <KeyRound className="w-4 h-4" />
-                    <span>
-                      {isFr
-                        ? 'RÉINITIALISER LE MOT DE PASSE'
-                        : 'RESET ACCOUNT PASSWORD'}
+                    <span className="font-mono text-[11px] text-[#00F59B]">
+                      Supabase JWT + RLS
                     </span>
                   </div>
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">
-                      {isFr ? 'Votre e-mail' : 'Account email'}
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={signInEmail}
-                      onChange={(e) => setSignInEmail(e.target.value)}
-                      className="w-full px-3 py-2 rounded bg-[#050D08] border border-[#1A3324] text-sm text-white outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">
-                      {isFr ? 'Nouveau mot de passe (min 6 car.)' : 'New password (min 6 chars)'}
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      value={newResetPassword}
-                      onChange={(e) => setNewResetPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full px-3 py-2 rounded bg-[#050D08] border border-[#1A3324] text-sm text-white outline-none"
-                    />
-                  </div>
-                  <div className="flex justify-end gap-2 pt-1">
+
+                  <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3">
                     <button
                       type="button"
-                      onClick={() => setShowResetFlow(false)}
-                      className="px-3 py-1.5 rounded bg-[#050D08] border border-[#162B1E] text-xs text-slate-300 cursor-pointer"
+                      onClick={() => setMode('signup')}
+                      className="text-xs text-slate-400 hover:text-[#B8FF01] cursor-pointer"
                     >
-                      {isFr ? 'Annuler' : 'Cancel'}
+                      {isFr
+                        ? 'Pas encore de compte ? Créer un compte →'
+                        : "Don't have an account yet? Get started →"}
                     </button>
+
                     <button
                       type="submit"
-                      className="px-4 py-1.5 rounded bg-[#B8FF01] text-[#050D08] font-semibold text-xs cursor-pointer"
+                      disabled={isSubmitting}
+                      className="w-full sm:w-auto px-6 py-3 rounded-lg bg-[#B8FF01] hover:bg-[#c8ff38] disabled:opacity-60 text-[#050D08] font-semibold text-sm transition-all cursor-pointer inline-flex items-center justify-center gap-2"
                     >
-                      {isFr ? 'Mettre à jour' : 'Update password'}
+                      <Lock className="w-4 h-4" />
+                      <span>
+                        {isSubmitting
+                          ? isFr
+                            ? 'Connexion...'
+                            : 'Signing in...'
+                          : isFr
+                          ? 'Se connecter'
+                          : 'Sign in'}
+                      </span>
                     </button>
                   </div>
-                </div>
-              </form>
-            )}
+                </form>
+              ) : (
+                <form onSubmit={handlePasswordReset} className="space-y-4">
+                  <div className="p-3.5 rounded-lg bg-[#08140C] border border-[#162B1E] space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-mono text-[#B8FF01]">
+                      <KeyRound className="w-4 h-4" />
+                      <span>
+                        {isPasswordRecoveryMode
+                          ? isFr
+                            ? 'DÉFINIR VOTRE NOUVEAU MOT DE PASSE'
+                            : 'SET YOUR NEW SUPABASE PASSWORD'
+                          : isFr
+                          ? 'ENVOYER UN LIEN DE RÉINITIALISATION'
+                          : 'SEND PASSWORD RESET EMAIL'}
+                      </span>
+                    </div>
+                    {!isPasswordRecoveryMode ? (
+                      <div>
+                        <label className="block text-xs text-slate-400 mb-1">
+                          {isFr ? 'Votre e-mail' : 'Account email'}
+                        </label>
+                        <input
+                          type="email"
+                          required
+                          placeholder="you@example.com"
+                          value={signInEmail}
+                          onChange={(e) => setSignInEmail(e.target.value)}
+                          className="w-full px-3 py-2 rounded bg-[#050D08] border border-[#1A3324] text-sm text-white outline-none"
+                        />
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="block text-xs text-slate-400 mb-1">
+                          {isFr
+                            ? 'Nouveau mot de passe (min 6 car.)'
+                            : 'New password (min 6 chars)'}
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          value={newResetPassword}
+                          onChange={(e) => setNewResetPassword(e.target.value)}
+                          placeholder="••••••••"
+                          className="w-full px-3 py-2 rounded bg-[#050D08] border border-[#1A3324] text-sm text-white outline-none"
+                        />
+                      </div>
+                    )}
+                    <div className="flex justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowResetFlow(false);
+                          setIsPasswordRecoveryMode(false);
+                        }}
+                        className="px-3 py-1.5 rounded bg-[#050D08] border border-[#162B1E] text-xs text-slate-300 cursor-pointer"
+                      >
+                        {isFr ? 'Annuler' : 'Cancel'}
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isSubmitting}
+                        className="px-4 py-1.5 rounded bg-[#B8FF01] disabled:opacity-60 text-[#050D08] font-semibold text-xs cursor-pointer"
+                      >
+                        {isPasswordRecoveryMode
+                          ? isFr
+                            ? 'Mettre à jour'
+                            : 'Update password'
+                          : isFr
+                          ? 'Envoyer le lien'
+                          : 'Send reset link'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              )}
           </div>
         )}
 
@@ -521,13 +649,13 @@ export const RegistrationModal: React.FC = () => {
                 <div>
                   <h3 className="font-display text-xl font-bold text-white">
                     {isFr
-                      ? 'Créez votre compte supporter chiffré'
-                      : 'Create your encrypted supporter account'}
+                      ? 'Créez votre compte supporter Supabase'
+                      : 'Create your Scorecer supporter account'}
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-400 mt-1">
                     {isFr
-                      ? 'Mot de passe haché via Web Crypto SHA-256 + 250 pts FanScore offerts.'
-                      : 'Password hashed locally via Web Crypto SHA-256 + 250 FanScore bonus.'}
+                      ? 'Synchronisé avec Supabase Auth & Postgres RLS + 250 pts FanScore offerts.'
+                      : 'Backed by Supabase Auth & Postgres RLS + 250 FanScore welcome bonus.'}
                   </p>
                 </div>
 
@@ -559,6 +687,7 @@ export const RegistrationModal: React.FC = () => {
                     <input
                       type="text"
                       required
+                      placeholder={isFr ? 'Lucas Laurent' : 'Alex Mercer'}
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-lg bg-[#08140C] border border-[#1A3324] focus:border-[#B8FF01] text-sm text-white outline-none"
@@ -570,7 +699,7 @@ export const RegistrationModal: React.FC = () => {
                     </label>
                     <input
                       type="text"
-                      required
+                      placeholder="@supporter"
                       value={handle}
                       onChange={(e) => setHandle(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-lg bg-[#08140C] border border-[#1A3324] focus:border-[#B8FF01] text-sm text-white font-mono outline-none"
@@ -585,6 +714,7 @@ export const RegistrationModal: React.FC = () => {
                   <input
                     type="email"
                     required
+                    placeholder="you@example.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-lg bg-[#08140C] border border-[#1A3324] focus:border-[#B8FF01] text-sm text-white outline-none"
@@ -830,11 +960,16 @@ export const RegistrationModal: React.FC = () => {
                   </button>
                   <button
                     type="submit"
-                    className="px-6 py-3 rounded-lg bg-[#B8FF01] hover:bg-[#c8ff38] text-[#050D08] font-semibold text-sm cursor-pointer inline-flex items-center gap-2"
+                    disabled={isSubmitting}
+                    className="px-6 py-3 rounded-lg bg-[#B8FF01] hover:bg-[#c8ff38] disabled:opacity-60 text-[#050D08] font-semibold text-sm cursor-pointer inline-flex items-center gap-2"
                   >
                     <Sparkles className="w-4 h-4" />
                     <span>
-                      {isFr
+                      {isSubmitting
+                        ? isFr
+                          ? 'Création...'
+                          : 'Creating account...'
+                        : isFr
                         ? 'Créer mon compte (+250 PTS)'
                         : 'Complete setup (+250 PTS)'}
                     </span>
@@ -846,9 +981,43 @@ export const RegistrationModal: React.FC = () => {
         )}
 
         {/* =================================================================
-            MODE 3: MY PROFILE ("My Profile" / "Mon Profil")
+            MODE 3: MY PROFILE ("My Profile" / "Mon Profil" — Protected View)
         ================================================================= */}
-        {mode === 'profile' && (
+        {mode === 'profile' && !isAuthenticated && (
+          <div className="p-8 text-center space-y-4">
+            <div className="mx-auto w-12 h-12 rounded-xl bg-[#B8FF01]/15 border border-[#B8FF01]/40 flex items-center justify-center text-[#B8FF01]">
+              <Lock className="w-5 h-5" />
+            </div>
+            <h3 className="font-display text-xl font-bold text-white">
+              {isFr
+                ? 'Connectez-vous pour accéder à votre profil'
+                : 'Sign in to access your supporter profile'}
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-400 max-w-md mx-auto">
+              {isFr
+                ? 'Votre profil est stocké dans Supabase Postgres avec Row Level Security afin que vous seul puissiez lire et modifier vos préférences.'
+                : 'Your profile lives in Supabase Postgres with Row Level Security so only your authenticated session can read and update your preferences.'}
+            </p>
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setMode('signin')}
+                className="px-5 py-2.5 rounded-lg bg-[#B8FF01] text-[#050D08] font-semibold text-xs cursor-pointer"
+              >
+                {isFr ? 'Se connecter' : 'Sign in'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('signup')}
+                className="px-5 py-2.5 rounded-lg bg-[#08140C] border border-[#1E3B29] text-white font-semibold text-xs cursor-pointer"
+              >
+                {isFr ? 'Créer un compte' : 'Create account'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {mode === 'profile' && isAuthenticated && (
           <div className="p-6 sm:p-8 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4 bg-[#08140C] border border-[#162B1E] rounded-xl p-4">
               <div className="flex items-center gap-3.5">
@@ -882,26 +1051,26 @@ export const RegistrationModal: React.FC = () => {
               </div>
             </div>
 
-            {/* Active Session Security Certificate */}
+            {/* Active Supabase Session Security Certificate */}
             <div className="p-3.5 rounded-xl bg-[#08140C] border border-[#162B1E] flex items-center justify-between gap-3 text-xs">
               <div className="flex items-center gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-[#B8FF01] shrink-0" />
+                <ShieldCheck className="w-4 h-4 text-[#00F59B] shrink-0" />
                 <div>
                   <span className="font-semibold text-white">
                     {isFr
-                      ? 'Session authentifiée Web Crypto (SHA-256)'
-                      : 'Web Crypto Authenticated Session (SHA-256)'}
+                      ? 'Session Supabase Auth + Postgres RLS Active'
+                      : 'Supabase Auth + Postgres RLS Session Active'}
                   </span>
                   <p className="font-mono text-[11px] text-slate-400">
-                    Token ID:{' '}
+                    UID: {user.id} · JWT:{' '}
                     {sessionToken
-                      ? `${sessionToken.signature.slice(0, 18)}...`
-                      : 'active_local_session'}
+                      ? `...${sessionToken.signature.slice(-12)}`
+                      : 'active'}
                   </p>
                 </div>
               </div>
-              <span className="px-2 py-0.5 rounded bg-[#B8FF01]/15 text-[#B8FF01] font-mono text-[10px]">
-                {user.isRegistered ? 'VERIFIED' : 'GUEST'}
+              <span className="px-2 py-0.5 rounded bg-[#00F59B]/15 text-[#00F59B] font-mono text-[10px] font-bold">
+                SUPABASE RLS
               </span>
             </div>
 

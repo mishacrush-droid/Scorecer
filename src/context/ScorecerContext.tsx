@@ -51,12 +51,16 @@ import {
 import {
   authenticateAccount,
   authenticateWithOAuthProvider,
-  clearActiveSession,
-  getActiveSession,
+  buildSessionTokenFromSupabase,
+  fetchOrProvisionUserProfile,
   registerNewAccount,
+  resendSupabaseConfirmationEmail,
   resetAccountPassword,
   SessionTokenPayload,
+  signOutSupabaseSession,
+  syncProfileToSupabase,
 } from '../services/authService';
+import { supabase } from '../lib/supabaseClient';
 import {
   convertHistoricalToLiveMatch,
   fetchRealFootballMatches,
@@ -122,22 +126,36 @@ interface ScorecerContextType {
   setUiLanguage: (lang: UILanguage) => void;
   user: UserProfile;
   sessionToken: SessionTokenPayload | null;
+  isAuthLoading: boolean;
+  isAuthenticated: boolean;
+  isPasswordRecoveryMode: boolean;
+  setIsPasswordRecoveryMode: (val: boolean) => void;
+  pendingProtectedTab: ActiveTab | null;
+  setPendingProtectedTab: (tab: ActiveTab | null) => void;
   isAuthModalOpen: boolean;
   setIsAuthModalOpen: (open: boolean) => void;
   authModalMode: AuthModalMode;
   openAuthModal: (mode: AuthModalMode) => void;
   registerUser: (
     payload: RegistrationPayload
-  ) => Promise<{ ok: boolean; error?: string }>;
+  ) => Promise<{
+    ok: boolean;
+    requiresEmailConfirmation?: boolean;
+    info?: string;
+    error?: string;
+  }>;
   signInUser: (
     email: string,
     password?: string,
     rememberMe?: boolean
-  ) => Promise<{ ok: boolean; error?: string }>;
+  ) => Promise<{ ok: boolean; isEmailUnconfirmed?: boolean; error?: string }>;
+  resendConfirmationEmail: (
+    email: string
+  ) => Promise<{ ok: boolean; message: string }>;
   signInWithOAuth: (provider: 'google' | 'apple') => Promise<void>;
   resetUserPassword: (
     email: string,
-    newPassword: string
+    newPassword?: string
   ) => Promise<{ ok: boolean; message: string }>;
   signOutUser: () => void;
   updateUserPreferences: (partial: Partial<UserProfile>) => void;
@@ -262,25 +280,23 @@ export const ScorecerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [lane2SyncStatus, setLane2SyncStatus] = useState<'SYNCED_60FPS' | 'STREAMING_OPTA_MATRIX_2S'>('SYNCED_60FPS');
   const [isProvisionalAttribution, setIsProvisionalAttribution] = useState<boolean>(true);
 
-  const [user, setUser] = useState<UserProfile>(() => {
-    const activeSession = getActiveSession();
-    if (activeSession) {
-      return activeSession.account.profile;
-    }
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        return JSON.parse(saved);
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return DEFAULT_USER_PROFILE;
-  });
+  const [user, setUser] = useState<UserProfile>(() => ({
+    ...DEFAULT_USER_PROFILE,
+    isRegistered: false,
+  }));
 
   const [sessionToken, setSessionToken] = useState<SessionTokenPayload | null>(
-    () => getActiveSession()?.token || null
+    null
   );
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(
+    typeof window !== 'undefined'
+  );
+  const [isPasswordRecoveryMode, setIsPasswordRecoveryMode] =
+    useState<boolean>(false);
+  const [pendingProtectedTab, setPendingProtectedTab] =
+    useState<ActiveTab | null>(null);
+
+  const isAuthenticated = Boolean(sessionToken?.jwt && user.isRegistered);
 
   const [matches, setMatches] = useState<LiveMatch[]>(() => {
     if (initialDeepLink.match) {
@@ -346,17 +362,119 @@ export const ScorecerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [bufferedAlerts, setBufferedAlerts] = useState<BufferedAlertItem[]>([]);
   const [isPwaInstallable, setIsPwaInstallable] = useState<boolean>(false);
 
+  // Hydrate & subscribe to live Supabase Auth session (non-blocking callback per Supabase JS docs)
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      setIsAuthLoading(false);
+      return;
+    }
+
+    let isMounted = true;
+
+    supabase.auth
+      .getSession()
+      .then(async ({ data: { session } }) => {
+        if (!isMounted) return;
+        if (session?.user) {
+          const token = buildSessionTokenFromSupabase(session);
+          const profile = await fetchOrProvisionUserProfile(session.user);
+          if (!isMounted) return;
+          setSessionToken(token);
+          setUser(profile);
+          authStore.promoteGuestToAuthenticated(profile, token.jwt || token.signature);
+        } else {
+          setSessionToken(null);
+          setUser({ ...DEFAULT_USER_PROFILE, isRegistered: false });
+          authStore.resetToGuestAccount();
+        }
+      })
+      .catch(() => {
+        // Keep guest state on offline startup
+      })
+      .finally(() => {
+        if (isMounted) {
+          setIsAuthLoading(false);
+        }
+      });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!isMounted) return;
+
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecoveryMode(true);
+        setAuthModalMode('signin');
+        setIsAuthModalOpen(true);
+      }
+
+      if (event === 'SIGNED_OUT' || !session?.user) {
+        setSessionToken(null);
+        setUser({ ...DEFAULT_USER_PROFILE, isRegistered: false });
+        authStore.resetToGuestAccount();
+        setIsAuthLoading(false);
+        return;
+      }
+
+      const token = buildSessionTokenFromSupabase(session);
+      setSessionToken(token);
+
+      // Defer Supabase DB profile read outside the synchronous GoTrue lock callback
+      window.setTimeout(() => {
+        fetchOrProvisionUserProfile(session.user)
+          .then((profile) => {
+            if (!isMounted) return;
+            setUser(profile);
+            authStore.promoteGuestToAuthenticated(
+              profile,
+              token.jwt || token.signature
+            );
+            setIsAuthLoading(false);
+          })
+          .catch(() => {
+            if (isMounted) setIsAuthLoading(false);
+          });
+      }, 0);
+    });
+
+    return () => {
+      isMounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
     } catch {
       // ignore storage errors
     }
+
+    if (user.isRegistered) {
+      syncProfileToSupabase(user).then((persistedToSupabase) => {
+        if (persistedToSupabase) {
+          setCloudTelemetry((prev) => ({
+            ...prev,
+            status: 'synced',
+            providerLabel: 'Supabase Postgres 17 + RLS (eu-west-1)',
+            lastSyncedAt: new Date().toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            }),
+            syncedEventsCount: prev.syncedEventsCount + 1,
+          }));
+        }
+      });
+    }
+
     syncUserProfileToCloud(user).then((res) => {
       setCloudTelemetry((prev) => ({
         ...prev,
         status: 'synced',
-        providerLabel: res.providerLabel,
+        providerLabel: user.isRegistered
+          ? 'Supabase Postgres 17 + RLS (eu-west-1)'
+          : res.providerLabel,
         latencyMs: res.latencyMs,
         lastSyncedAt: new Date().toLocaleTimeString([], {
           hour: '2-digit',
@@ -600,12 +718,17 @@ export const ScorecerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const registerUser = async (
     payload: RegistrationPayload
-  ): Promise<{ ok: boolean; error?: string }> => {
+  ): Promise<{
+    ok: boolean;
+    requiresEmailConfirmation?: boolean;
+    info?: string;
+    error?: string;
+  }> => {
     const res = await registerNewAccount({
       username: payload.username,
       handle: payload.handle,
       email: payload.email,
-      password: payload.password || 'Scorecer2026!',
+      password: payload.password || '',
       favoriteClubs: payload.favoriteClubs,
       favoriteLeagues: payload.favoriteLeagues,
       nationalSquad: payload.nationalSquad,
@@ -615,98 +738,124 @@ export const ScorecerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       gdprGeoOptIn: payload.gdprGeoOptIn,
     });
 
-    if (!res.ok || !res.account) {
+    if (!res.ok) {
       return {
         ok: false,
         error: uiLanguage === 'fr' ? res.errorFr : res.errorEn,
       };
     }
 
-    setUser(res.account.profile);
-    setSessionToken(res.token || null);
-    if (res.token) {
-      authStore.promoteGuestToAuthenticated(
-        res.account.profile,
-        res.token.jwt || res.token.signature
+    if (res.requiresEmailConfirmation) {
+      const infoMsg = uiLanguage === 'fr' ? res.infoFr : res.infoEn;
+      if (infoMsg) triggerToast(infoMsg);
+      return {
+        ok: true,
+        requiresEmailConfirmation: true,
+        info: infoMsg,
+      };
+    }
+
+    if (res.profile) {
+      setUser(res.profile);
+      setSessionToken(res.token || null);
+      if (res.token) {
+        authStore.promoteGuestToAuthenticated(
+          res.profile,
+          res.token.jwt || res.token.signature
+        );
+      }
+      if (pendingProtectedTab) {
+        setActiveTab(pendingProtectedTab);
+        setPendingProtectedTab(null);
+      }
+      setIsAuthModalOpen(false);
+      triggerToast(
+        uiLanguage === 'fr'
+          ? `Compte Supabase créé ! Bienvenue ${res.profile.username} (+250 pts FanScore).`
+          : `Supabase account created! Welcome ${res.profile.username} (+250 FanScore bonus).`
       );
     }
-    setIsAuthModalOpen(false);
-    triggerToast(
-      uiLanguage === 'fr'
-        ? `Compte chiffré créé ! Bienvenue ${res.account.username} (+250 pts FanScore).`
-        : `Encrypted account created! Welcome ${res.account.username} (+250 FanScore bonus).`
-    );
+
     return { ok: true };
   };
 
   const signInUser = async (
     email: string,
-    password = 'Scorecer2026!',
+    password = '',
     rememberMe = true
-  ): Promise<{ ok: boolean; error?: string }> => {
+  ): Promise<{ ok: boolean; isEmailUnconfirmed?: boolean; error?: string }> => {
     const res = await authenticateAccount({
       email,
       password,
       rememberMe,
     });
-    if (!res.ok || !res.account) {
+    if (!res.ok || !res.profile) {
       return {
         ok: false,
+        isEmailUnconfirmed: res.isEmailUnconfirmed,
         error: uiLanguage === 'fr' ? res.errorFr : res.errorEn,
       };
     }
-    setUser(res.account.profile);
+    setUser(res.profile);
     setSessionToken(res.token || null);
     if (res.token) {
       authStore.promoteGuestToAuthenticated(
-        res.account.profile,
+        res.profile,
         res.token.jwt || res.token.signature
       );
+    }
+    if (pendingProtectedTab) {
+      setActiveTab(pendingProtectedTab);
+      setPendingProtectedTab(null);
     }
     setIsAuthModalOpen(false);
     triggerToast(
       uiLanguage === 'fr'
-        ? `Session authentifiée ! Bon retour sur le terrain, ${res.account.username}.`
-        : `Session authenticated! Welcome back to the pitch, ${res.account.username}.`
+        ? `Session Supabase authentifiée ! Bon retour sur le terrain, ${res.profile.username}.`
+        : `Supabase session authenticated! Welcome back to the pitch, ${res.profile.username}.`
     );
     return { ok: true };
   };
 
-  const signInWithOAuth = async (provider: 'google' | 'apple') => {
-    const res = await authenticateWithOAuthProvider(provider);
-    setUser(res.account.profile);
-    setSessionToken(res.token);
-    authStore.promoteGuestToAuthenticated(
-      res.account.profile,
-      res.token.jwt || res.token.signature
-    );
-    setIsAuthModalOpen(false);
-    triggerToast(
-      uiLanguage === 'fr'
-        ? `Connecté via ${provider === 'google' ? 'Google' : 'Apple'} (${res.account.username}).`
-        : `Signed in with ${provider === 'google' ? 'Google' : 'Apple'} (${res.account.username}).`
-    );
+  const resendConfirmationEmail = async (email: string) => {
+    const res = await resendSupabaseConfirmationEmail(email);
+    const msg = uiLanguage === 'fr' ? res.messageFr : res.messageEn;
+    if (res.ok) triggerToast(msg);
+    return { ok: res.ok, message: msg };
   };
 
-  const resetUserPassword = async (email: string, newPassword: string) => {
+  const signInWithOAuth = async (provider: 'google' | 'apple') => {
+    const res = await authenticateWithOAuthProvider(provider);
+    if (!res.ok) {
+      triggerToast(
+        (uiLanguage === 'fr' ? res.errorFr : res.errorEn) ||
+          'OAuth sign-in unavailable.'
+      );
+    }
+  };
+
+  const resetUserPassword = async (email: string, newPassword?: string) => {
     const res = await resetAccountPassword(email, newPassword);
     const msg = uiLanguage === 'fr' ? res.messageFr : res.messageEn;
     if (res.ok) {
+      if (newPassword) {
+        setIsPasswordRecoveryMode(false);
+      }
       triggerToast(msg);
     }
     return { ok: res.ok, message: msg };
   };
 
   const signOutUser = () => {
-    clearActiveSession();
+    signOutSupabaseSession().catch(() => {});
     setSessionToken(null);
-    setUser((prev) => ({ ...prev, isRegistered: false }));
+    setUser({ ...DEFAULT_USER_PROFILE, isRegistered: false });
     authStore.resetToGuestAccount();
     setIsAuthModalOpen(false);
     triggerToast(
       uiLanguage === 'fr'
-        ? 'Session révoquée. Vous êtes déconnecté de Scorecer.'
-        : 'Session token revoked. Signed out of Scorecer.'
+        ? 'Session Supabase fermée. Vous êtes déconnecté de Scorecer.'
+        : 'Supabase session closed. Signed out of Scorecer.'
     );
   };
 
@@ -1419,12 +1568,19 @@ export const ScorecerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setUiLanguage,
         user,
         sessionToken,
+        isAuthLoading,
+        isAuthenticated,
+        isPasswordRecoveryMode,
+        setIsPasswordRecoveryMode,
+        pendingProtectedTab,
+        setPendingProtectedTab,
         isAuthModalOpen,
         setIsAuthModalOpen,
         authModalMode,
         openAuthModal,
         registerUser,
         signInUser,
+        resendConfirmationEmail,
         signInWithOAuth,
         resetUserPassword,
         signOutUser,

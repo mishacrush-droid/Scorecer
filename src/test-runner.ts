@@ -37,6 +37,12 @@ import {
   DEFAULT_USER_PROFILE,
 } from './data/mockScorecerData';
 import { LiveMatch, MatchStatus, SquadMessage } from './types/scorecer';
+import {
+  PROTECTED_TABS,
+  isProtectedTab,
+  mapSupabaseProfileToUser,
+  buildSessionTokenFromSupabase,
+} from './services/authService';
 
 console.log('--- STARTING ARCHITECTURAL UPGRADE VERIFICATION TEST SUITE ---');
 
@@ -243,5 +249,57 @@ assert.strictEqual(
   'Mandatory varReviews notification filter must default to true'
 );
 console.log('✓ Test 9 Passed: Pure Tactical Mode and UI preferences verified.');
+
+// TEST 10: Supabase Auth Profile Mapping & Protected Routes Guard Enforcement
+console.log('Testing Test 10: Supabase Auth Profile Mapping & Protected Routes...');
+assert.strictEqual(PROTECTED_TABS.length, 3, 'Exactly 3 routes must be protected');
+assert.strictEqual(isProtectedTab('ai-hub'), true, 'AI Studio must be a protected route');
+assert.strictEqual(isProtectedTab('social-squads'), true, 'Squads must be a protected route');
+assert.strictEqual(isProtectedTab('o2o-local'), true, 'Watch Parties must be a protected route');
+assert.strictEqual(isProtectedTab('vision'), false, 'Product landing must remain public');
+assert.strictEqual(isProtectedTab('match-center'), false, 'Live Matches must remain public');
+assert.strictEqual(isProtectedTab('discover'), false, 'Discover feed must remain public');
+
+const mockAuthUser = {
+  id: '550e8400-e29b-41d4-a716-446655440000',
+  email: 'supporter@scorecer.com',
+  user_metadata: {
+    username: 'Misha Supporter',
+    handle: 'misha_fc',
+    favorite_clubs: ['Paris Saint-Germain', 'Arsenal'],
+  },
+} as any;
+
+const mappedProfile = mapSupabaseProfileToUser(mockAuthUser, {
+  id: '550e8400-e29b-41d4-a716-446655440000',
+  username: 'Misha Supporter',
+  handle: '@misha_fc',
+  favorite_clubs: ['Paris Saint-Germain', 'Arsenal'],
+  favorite_leagues: ['UEFA Champions League'],
+  national_squad: 'France',
+  default_persona: 'passionate',
+  default_language: 'fr',
+  fan_score: 1950,
+  is_pro: true,
+  badges: ['Verified Supabase Member'],
+  gdpr_zero_party_opt_in: true,
+  gdpr_geo_opt_in: true,
+  notification_filters: { goals: true, redCards: true, varReviews: true },
+  created_at: new Date().toISOString(),
+  updated_at: new Date().toISOString(),
+});
+
+assert.strictEqual(mappedProfile.id, '550e8400-e29b-41d4-a716-446655440000', 'Supabase UUID preserved');
+assert.strictEqual(mappedProfile.isRegistered, true, 'Mapped Supabase user marked registered');
+assert.strictEqual(mappedProfile.defaultPersona, 'passionate-fan', 'DB persona mapped to UI persona');
+assert.strictEqual(mappedProfile.fanScore, 1950, 'DB fan_score mapped to fanScore');
+
+const mappedToken = buildSessionTokenFromSupabase({
+  access_token: 'sb_jwt_access_token_sample_1234567890abcdef',
+  expires_at: Math.floor(Date.now() / 1000) + 3600,
+  user: mockAuthUser,
+} as any);
+assert.strictEqual(mappedToken.jwt, 'sb_jwt_access_token_sample_1234567890abcdef', 'Supabase JWT preserved');
+console.log('✓ Test 10 Passed: Supabase Auth mapping & Protected Routes guard rules verified.');
 
 console.log('--- ALL VERIFICATION TESTS PASSED SUCCESSFULLY! ---');
